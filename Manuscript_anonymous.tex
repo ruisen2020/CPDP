@@ -1,7 +1,14 @@
 %% =====================================================================
 %%  DIG-MoE: Intelligent Multi-Source Transfer for Defect Prediction
-%%  ESWA (Expert Systems with Applications) submission version
-%%  Elsevier CAS single-column template (cas-sc). Compile with pdflatex.
+%%  Internal review draft v4: sharing rationale and controlled-test plan, 2026-11-10.
+%%  Integrates the v3 audit into the original manuscript working file.
+%%  Revision route: narrow mechanism claims and test them with controlled experiments;
+%%  neither narrative nor a finite benchmark establishes necessary domain invariance.
+%%  NOT SUBMISSION-READY: historical result provenance, preprocessing,
+%%  raw-input versus frozen-feature DIS, gate normalization, paired controls,
+%%  target-label isolation, optimizer reset, and figures remain under audit.
+%%  Numerical tables are retained, not certified by this writing-only revision.
+%%  Elsevier CAS double-column template (cas-dc). Compile with pdflatex.
 %% =====================================================================
 \documentclass[a4paper,fleqn]{cas-dc}
 
@@ -21,12 +28,12 @@
 \usepackage{placeins}  % provides \FloatBarrier
 
 % Custom macros
+\newcommand{\model}{\textsc{DIG-MoE}}
 \newcommand{\dis}{\mathrm{DIS}}
+\newcommand{\auditnote}[1]{\par\noindent\textit{Author audit note (not submission-ready): #1}\par}
 
-% Theorem-like environments
-\newtheorem{theorem}{Theorem}
+% Only a standard convex-mixture property is stated formally.
 \newtheorem{proposition}{Proposition}
-\newtheorem{corollary}{Corollary}
 
 \begin{document}
 \let\WriteBookmarks\relax
@@ -43,32 +50,27 @@ for Intelligent Multi-Source Transfer in Cross-Project Defect Prediction}
 
 % Abstract
 \begin{abstract}
-Many intelligent prediction systems must learn from heterogeneous labeled
-sources and transfer to a label-scarce target. We study this in multi-source
-cross-project defect prediction (CPDP), where defect knowledge from labeled
-source projects is transferred to a target with scarce labels. Prevailing
-methods suffer from two structural weaknesses: routing all sources through a
-single shared model lets heterogeneous distributions interfere during joint
-optimization, and combining sources with static pre-computed weights decouples
-weighting from representation learning. We present DIG-MoE
-(Domain-Indistinguishability Gated Mixture-of-Experts), a multi-source transfer
-framework built on the philosophy of \emph{specialize, share, and gate}.
-DIG-MoE gives each source a private classification head so source-specific
-boundaries never collide; ties all heads to a shared encoder that learns
-domain-invariant features and performs implicit cross-domain alignment; and
-combines the heads through a learned Domain Indistinguishability Score (DIS)
-gate, a discriminator-based low-variance estimate of the source--target
-$\mathcal{H}$-divergence grounded in domain-adaptation theory. Two
-counter-intuitive findings emerge, unified by one bias--variance principle.
-First, an early-freezing effect: a few epochs suffice for the shared encoder,
-and freezing it early outperforms longer joint training, which lets
-heterogeneous gradients corrupt the shared representation. Second, a
-gating-granularity effect: once the encoder is briefly trained and frozen,
-representation variance collapses and granularity becomes largely immaterial.
-On 25 projects from five benchmarks under leave-one-project-out evaluation,
-DIG-MoE attains the best mean AUC and MCC among $14$ baselines, significantly
-outperforming most and matching the two strongest, at about $9\times$ lower
-training cost and the lowest negative-transfer rate.
+Multi-source cross-project defect prediction (CPDP) uses labeled software
+projects to predict defects in a target project without target labels for
+training. We study a shared-private mixture-of-experts design that pools
+representation learning across sources while retaining a classification head
+for each source. The shared encoder is trained jointly for an initial phase
+and then its parameters are frozen while the private heads continue training.
+A domain-discriminator AUC is transformed into a project-level Domain
+Indistinguishability Score (DIS) for source weighting. This score measures
+observed ranking separability for a particular discriminator; it is not a
+numerical estimate of domain divergence or a guarantee of transferability.
+Across 25 projects from five benchmark families, the reported comparisons
+place \model first in mean AUC and MCC, while the AUC differences from the
+closest competitors are not statistically significant. The reported training
+cost is about $9\times$ lower than that of independent experts. The component
+and sensitivity results motivate further evaluation of brief shared training
+and private specialization: clean-data DIS gains are small, and finer routing
+shows little numerical advantage in the tested configurations. These findings
+are scoped to metric-compatible benchmarks. They do not establish a universal
+freeze epoch, a causal variance-reduction mechanism, or a guarantee against
+negative transfer; effort-aware inspection performance must be assessed
+separately from classification metrics.
 \end{abstract}
 
 % Keywords
@@ -79,6 +81,8 @@ prediction
 \end{keywords}
 
 \maketitle
+
+\auditnote{Manuscript revision v4, 10 November 2026. This draft integrates the earlier theory/protocol audit and narrows the shared-encoder explanation: parameter sharing is a design choice, not a guarantee of domain invariance. The controlled sharing and source-bias evaluation in Section~\ref{sec:shared-controls} is a plan, not an executed experiment. The proposed frozen-feature gate has not been reconciled with the input-space gate in the inspected experiment scripts. Numerical tables and existing figures are retained as historical records, not certified results. Repeat budgets, preprocessing, target-label isolation, statistical corrections, and timing provenance require reconciliation before submission. No new model experiments were run for this revision.}
 
 %% =====================================================================
 \section{Introduction}
@@ -124,56 +128,58 @@ after representation learning.
 
 \smallskip
 \noindent
-To tackle the two limitations above, we introduce \textsc{DIG-MoE}
+To tackle the two limitations above, we introduce \model
 (Domain-Indistinguishability Gated Mixture-of-Experts), a multi-source
 transfer framework whose design decomposes naturally into three parts.
 
 To address L1 \emph{without} paying the cost of fully independent
-models, \textsc{DIG-MoE} adopts a shared-private architecture: all sources
+models, \model adopts a shared-private architecture: all sources
 share one feature encoder, while each source owns a private
-classification head. The private heads keep source-specific decision boundaries
-from colliding, recovering the benefit of one-expert-per-source, while the
-shared encoder, receiving gradients from all sources, is forced to learn
-features that are useful across domains. This shared representation performs
-implicit domain alignment: domain-invariant structure emerges naturally
-from multi-source training at the representation level. Fig.~\ref{fig:motivation}
+classification head. Private heads allow different source decision functions,
+while the shared encoder pools supervised information across projects. Sharing
+can encourage reusable features, but it neither eliminates conflicting gradients
+on shared parameters nor guarantees a domain-invariant representation.
+Whether the shared features support transfer is an empirical question.
+Fig.~\ref{fig:motivation}
 summarizes the two structural weaknesses that motivate this design.
 
 \begin{figure}
 \centering
 \includegraphics[width=\linewidth]{dig_moe_motivation_two_weaknesses.pdf}
-\caption{Motivation of \textsc{DIG-MoE}. Existing MSCPDP methods suffer from
+\caption{Motivation of \model. Existing MSCPDP methods suffer from
 (a) heterogeneous source conflict in pooled shared models and (b) static
 weighting mismatch before representation learning.}
 \label{fig:motivation}
 \end{figure}
 
-To address L2, \textsc{DIG-MoE} replaces static weights with a
+To address L2, \model replaces static weights with a
 learned shared-feature Domain Indistinguishability Score (DIS). For each
 source, after the shared encoder is frozen, we map both the source and target
 modules through $f_\theta$ and train a lightweight domain discriminator on the
-resulting shared representations. If the discriminator's validation AUC is close
-to $0.5$, the source and target are difficult to distinguish in the learned
-feature space and the source is treated as more transferable. The resulting DIS
-is therefore a low-variance empirical proxy for the source--target
-$\mathcal{H}$-divergence~\cite{bendavid2010}, grounding the gate in
-domain-adaptation theory. The conceptual contrast with prior weighting schemes
-is \emph{learned versus static}, and the signal is computed on
-frozen shared features, after representation learning.
+resulting shared representations. A validation AUC near $0.5$ gives the fitted
+discriminator little observed ranking ability and produces a larger DIS; it
+does not prove that the project distributions coincide. DIS is a heuristic
+transformation of the observed ranking score, not a domain-classification error
+or a guarantee of useful transfer under conditional shift. The value of such
+weighting over a uniform mixture must be established by matched comparisons,
+and its input space must agree with the implementation generating each result.
 
 \smallskip
-\noindent Two counter-intuitive findings.
-Building \textsc{DIG-MoE} surfaces two findings that run against large-data
-intuition and, we argue, carry the paper's main scientific value.
+\noindent Two empirical regularities.
+Building \model surfaces two regularities in the small-data CPDP regime. We do
+not present them as new bias--variance theory; rather, we use the classical
+perspective to formulate and test a practical design rule.
 
 \noindent (F1) Early freezing of the shared encoder.
-One might expect that training the shared encoder longer yields better features.
-We find the opposite: the encoder needs only a few epochs (about five) to
-capture transferable structure, and freezing it early, then training only
-the private heads, is clearly better than continued joint training. Prolonged
-joint training lets heterogeneous source gradients pull the shared representation
-in conflicting directions, eroding the very invariance that makes it useful. The
-optimal recipe is thus ``learn the shared encoder briefly, then specialize.''
+The reported benchmark configuration attains a higher mean AUC for brief
+shared training followed by private-head training than for some longer
+shared-training settings. This observation does not show that the encoder
+has already become domain-invariant after about five epochs, or that
+freezing preserves an invariant representation. Changes in optimization and
+source-gradient interactions are possible explanations, not established
+causes. The proposed recipe is ``learn the shared encoder briefly, then
+specialize,'' with freeze timing and its benefit requiring verification across
+capacities and training budgets.
 
 \noindent (F2) With a frozen shared encoder, gating granularity barely matters.
 Once the gate is learned, at what granularity should it act: per target
@@ -182,59 +188,50 @@ intuition says finer routing should help~\cite{pmoe2023}. In CPDP we find that i
 does not: with our briefly-trained, early-frozen shared encoder, sample-
 and project-level gating perform almost identically, and across twelve
 sample-level variants none meaningfully beats project-level gating. This near-
-indifference is exactly what the bias--variance account predicts: sample-level
-routing is low-bias but high-variance, yet the early-frozen encoder has already
-removed the dominant variance term, leaving little for finer routing to gain or
-lose. The practical guideline is therefore that, in this regime, the
-simplest (project-level) gate is a safe default, and finer routing would
-pay off only at sample sizes well beyond current CPDP benchmarks.
+indifference is a configuration-dependent observation, not evidence of
+statistical equivalence or a measured variance collapse. Project-level routing
+is the simpler candidate in this comparison, but no universal bias--variance
+ordering is assumed.
 
-Both findings share a theme: in the data-scarce CPDP regime, a brief-then-frozen
-shared encoder is the dominant lever for controlling representation variance;
-once that variance is controlled, the remaining design choices (gating
-granularity in particular) reduce to second-order effects. A single
-bias--variance principle thus accounts for both the early-freezing sweet spot and
-the granularity indifference. In deployment terms, the resulting system gives
-practitioners a simple recipe: share briefly, specialize privately, and gate at
-the project level. This preserves competitive effort-aware prioritization while
-reducing the cost of training many independent experts by about an order of
-magnitude.
+Together, the findings motivate evaluating brief shared training, private
+specialization, and simple routing as a cost--performance trade-off. The
+independent value of DIS remains an empirical question. Neither a small
+clean-data gain nor a noise study against a different backbone proves that it
+protects against negative transfer.
 
 \smallskip
 \noindent Research questions. We organize the evaluation as a
 progressive argument covering overall effectiveness, component validity, engineering
 utility, robustness, and mechanism:
 \begin{itemize}
-  \item \textbf{RQ1.} How effective is \textsc{DIG-MoE} compared with
+  \item \textbf{RQ1.} How effective is \model compared with
   state-of-the-art CPDP and MSCPDP methods?
-  \item \textbf{RQ2.} Which design choices make \textsc{DIG-MoE} effective,
+  \item \textbf{RQ2.} Which design choices make \model effective,
   especially the shared-private backbone, early freezing, and shared-feature DIS
   gate?
-  \item \textbf{RQ3.} Does \textsc{DIG-MoE} provide practical value for
+  \item \textbf{RQ3.} Does \model provide practical value for
   effort-aware defect inspection and deployment cost?
-  \item \textbf{RQ4.} Is \textsc{DIG-MoE} robust to hyperparameters, routing
+  \item \textbf{RQ4.} Is \model robust to hyperparameters, routing
   granularity, and noisy sources?
-  \item \textbf{RQ5.} Does the learned shared representation reduce
-  cross-project mismatch and explain the observed transfer behavior?
+  \item \textbf{RQ5.} What do representation and optimization diagnostics reveal
+  about the benefits and risks of sharing, and what controlled evidence is
+  needed to distinguish transfer gains from source-biased compromises?
 \end{itemize}
 
 \smallskip
 \noindent Our main contributions are as follows.
 \begin{itemize}
-  \item (C1) A shared-private MoE backbone for multi-source CPDP that
-  combines a shared encoder (implicit domain alignment) with private per-source
-  heads (no boundary collision), and an early-freezing training schedule.
-  It matches the accuracy of fully independent experts while training
-  $\sim$$9\times$ faster.
-  \item (C2) Learned shared-feature DIS gating, a discriminator-based,
-  low-variance estimate of source--target transferability in the frozen encoder
-  space that we ground in domain-adaptation theory and show beats six static
-  weighting criteria.
-  \item (C3) A gating-granularity study and a counter-intuitive finding
-  that, contrary to large-data MoE intuition, gating granularity is nearly
-  immaterial in small-data CPDP once a shared encoder is early-frozen, which we
-  show is a direct consequence of the same bias--variance principle that governs
-  early freezing, unifying both findings under one mechanism.
+  \item (C1) A shared-private MoE backbone for multi-source CPDP combining
+  one encoder, private source heads, and an early-freezing schedule. The
+  reported benchmark results motivate its cost--performance trade-off against
+  independent experts; non-significant differences do not prove equivalence.
+  \item (C2) A project-level, AUC-based DIS weighting rule, explicitly scoped
+  as a discriminator-dependent heuristic. Its effect is evaluated separately
+  from backbone effects, without claiming a divergence estimate or protection
+  under conditional shift.
+  \item (C3) An empirical study of freeze timing and routing granularity in
+  the examined configurations. The bias--variance perspective is an explanatory
+  hypothesis, not a new theorem or a universally validated design rule.
   \item An evaluation on 25 projects across five families
   against ASCSA, MASTER, DSSDPP, 3SW-MSTL, eCPDP, MHCPDP, and other baselines,
   with non-parametric significance testing, effort-aware metrics ($P_{opt}$,
@@ -243,7 +240,7 @@ utility, robustness, and mechanism:
 \end{itemize}
 
 The remainder of the paper reviews related work (Section~\ref{sec:related}), presents
-\textsc{DIG-MoE} and its theory (Section~\ref{sec:method}), describes the experimental
+\model and its theory (Section~\ref{sec:method}), describes the experimental
 setup (Section~\ref{sec:setup}) and results (Section~\ref{sec:results}), discusses
 implications (Section~\ref{sec:discussion}) and threats (Section~\ref{sec:threats}), and
 concludes (Section~\ref{sec:conclusion}).
@@ -272,7 +269,7 @@ learning learns transferable representations
 end-to-end~\cite{zou2024dropout,jiang2024batm,sheng2020}. Comprehensive surveys and
 benchmarks~\cite{pal2022,yang2023dlsdp,zhou2021} confirm that the difficulty of
 CPDP lies less in the choice of classifier than in selecting appropriate source
-data and handling distribution shift, both of which \textsc{DIG-MoE} addresses,
+data and handling distribution shift, both of which \model addresses,
 the former via learned gating and the latter via a shared representation.
 
 \subsection{Multi-Source CPDP and Weighted Ensembles}
@@ -292,7 +289,7 @@ with both effort-unaware (AUC, MCC) and effort-aware ($P_{opt}$, IFA) metrics.
 The MHCPDP method~\cite{wu2021mhcpdp} extends multi-source adaptation to
 heterogeneous metric spaces. These methods make the source set better, but they
 mostly still feed the selected or weighted data into one shared learner or a
-static ensemble. \textsc{DIG-MoE} departs from this line in two respects.
+static ensemble. \model departs from this line in two respects.
 Architecturally, it replaces the single shared model with a
 shared-private design (a shared encoder feeding per-source private heads) which
 keeps source-specific decision boundaries from colliding while still sharing a
@@ -308,30 +305,27 @@ via adaptive spectral clustering~\cite{vonluxburg2007}, using an eigengap
 heuristic to choose the number of clusters, and selects structurally similar
 clusters by correlation-matrix (Frobenius) distance before training a single
 MMD-based deep model. ASCSA convincingly demonstrates the importance of
-intra-project heterogeneity and cluster-level selection. \textsc{DIG-MoE} retains
-this insight but differs in two ways: it instantiates a shared-private
-mixture of experts rather than feeding selected data into one model, and it
-uses a learned transferability signal rather than a static structural
-distance. Interestingly, our gating-granularity study shows that in the same
-small-data regime in which ASCSA operates, coarser (project-level) decisions can
-be statistically preferable to finer ones, a caution relevant to any selection
-scheme operating at the sub-project level.
+intra-project heterogeneity and cluster-level selection. \model explores
+a different architecture: a shared-private mixture of experts rather than
+feeding selected data into one model, with a fitted domain-classifier score
+rather than a static structural distance. In our reported granularity study,
+project-level routing has the largest mean AUC among the tested variants,
+but this does not establish statistical superiority, equivalence, or a
+general advantage over cluster-level selection.
 
 \subsection{Domain Adaptation Theory and Calibration}
-The theory of learning from different domains~\cite{bendavid2010} bounds the
-target error by the source error, an $\mathcal{H}$-divergence between the
-marginals, and an ideal joint error. The divergence is empirically estimable
-from a domain classifier's ability to separate the two domains, a duality that
-underpins domain-adversarial training via gradient
+Classical theory~\cite{bendavid2010} relates target $0$--$1$ error to source
+error, disagreement-class marginal divergence, and ideal joint error. Domain
+classification motivates methods such as gradient
 reversal~\cite{dann2016,tzeng2017adda} and deep alignment
-networks~\cite{long2015dan,long2017jan}. Recent CPDP work adopts adversarial
-adaptation directly~\cite{chen2022ada,jin2021da}. \textsc{DIG-MoE} exploits this
-duality to learn its gate. Of particular relevance,
-TransCal~\cite{transcal2020} reveals a bias--variance dilemma in
-domain-adaptation estimation and shows that per-target-point estimates carry
-high variance. This directly motivates our finding that sample-level
-transferability estimates are too noisy in small-data CPDP and our use of a
-low-variance, project-level DIS.
+networks~\cite{long2015dan,long2017jan}; adversarial CPDP approaches also use
+this perspective~\cite{chen2022ada,jin2021da}. The unobserved joint-error term
+limits what marginal matching alone can establish. DIS uses a different
+statistic, discriminator AUC, and is treated here as an empirical weighting
+heuristic rather than a plug-in divergence estimate.
+TransCal~\cite{transcal2020} studies estimation and calibration trade-offs in
+a different setting. It motivates examining uncertainty, but does not by itself
+prove the variance ordering of our routing choices or freeze schedules.
 
 \subsection{Mixture of Experts and Shared-Private Architectures}
 Mixture-of-experts (MoE) architectures~\cite{moe1991} decompose a task across
@@ -350,40 +344,41 @@ data subspaces, trains one classifier (decision tree or MLP) per subspace, and
 combines them through the same generative GMM acting as the gate;
 \cite{moesdp2023} follows a similar within-project, data-space partitioning
 philosophy. These designs are effective for the within-project scenario
-they target, but differ from \textsc{DIG-MoE} along three orthogonal axes.
+they target, but differ from \model along three orthogonal axes.
 (i) Scenario: they perform within-project prediction (train and test on
-the same release via cross-validation), whereas \textsc{DIG-MoE} addresses
+the same release via cross-validation), whereas \model addresses
 multi-source cross-project prediction under leave-one-project-out
 distribution shift. (ii) Expert partitioning: their experts correspond to
 data-space subspaces (clusters of feature-similar modules), whereas
-\textsc{DIG-MoE}'s experts correspond to source projects, making the
+\model's experts correspond to source projects, making the
 mixture a vehicle for cross-domain knowledge transfer rather than intra-project
 ensembling. (iii) Gating paradigm: they route with an unsupervised
 generative GMM that assumes a stable data density, an assumption violated
-by cross-project shift, whereas \textsc{DIG-MoE} routes with a discriminative
-gate derived from learned domain indistinguishability, a tractable proxy
-for the $\mathcal{H}$-divergence that directly reflects source--target
-transferability. \textsc{DIG-MoE} also introduces a shared encoder for
-implicit cross-domain alignment, which neither prior design contains. Because
+by cross-project shift, whereas \model routes with a discriminative
+gate derived from a fitted domain-discriminator ranking statistic, whose
+transfer value requires empirical validation. \model also shares an encoder
+across source projects; sharing is not itself a guarantee of domain alignment. Because
 the two settings are orthogonal, within-project MoE methods are not directly
 comparable baselines; we instead benchmark against cross-project SOTA
-(Section~\ref{sec:baselines}). Finally, while classical bias--variance analyses
-of MoE date back to Jacobs~\cite{jacobs1997biasvar}, we are the first to recruit
-this principle to explain when fine-grained routing and brief sharing
-help: the large-data intuition favoring sample-level routing does not carry over
-to the small-data CPDP regime, where an early-frozen shared encoder already
-controls the variance that finer routing would otherwise address. Thus the gap
-left by recent CPDP and MoE work is not another weighting heuristic, but a
-training-and-routing design rule for data-scarce multi-source transfer.
+(Section~\ref{sec:baselines}). Classical bias--variance analyses of MoE,
+including Jacobs~\cite{jacobs1997biasvar}, provide established context.
+Our study examines training schedules and routing choices empirically in CPDP,
+rather than claiming a new bias--variance theory or priority for using that
+perspective. Their usefulness and limits must be supported by matched,
+configuration-aware experiments.
 
 %% =====================================================================
 \FloatBarrier
 \section{Methodology}
 \label{sec:method}
 
-\textsc{DIG-MoE} realizes the philosophy \emph{specialize, share, and gate}. Given
+% AUDIT: the workflow below is the proposed frozen-feature design; several
+% existing experiment scripts use pre-training input-space DIS instead.
+% Reconcile the selected implementation and historical results before submission.
+\auditnote{The workflow, equations, and algorithm in this section describe the proposed frozen-feature formulation. The inspected ablation, tuning, and noise scripts instead compute DIS before network training in input space and normalize clipped scores directly. These formulations are not interchangeable. Their association with the historical result files remains unverified; the implementation must be selected and affected experiments rerun before this description can be treated as the evaluated method.}
+\model combines shared learning, source specialization, and weighting. Given
 $M$ labeled sources and an unlabeled target, it (1) trains a shared
-encoder jointly across all sources to obtain a domain-invariant representation,
+encoder jointly across sources to pool supervised representation learning,
 with a short joint phase followed by early freezing; (2) attaches a
 private head per source on top of the frozen encoder to preserve
 source-specific decision boundaries; (3) computes a learned project-level
@@ -392,12 +387,12 @@ and the target in the frozen encoder space, then forms a soft gate; and (4)
 predicts each target module as a gated combination of the private heads. We
 detail each part, give the training procedure, and provide the theoretical
 justification. Fig.~\ref{fig:arch} summarizes the resulting four-stage
-\textsc{DIG-MoE} pipeline.
+\model pipeline.
 
 \begin{figure}
 \centering
 \includegraphics[width=\linewidth]{dig_moe_architecture_4stage_rounded_v2.drawio.pdf}
-\caption{Overall architecture of \textsc{DIG-MoE}: (I) shared representation
+\caption{Overall architecture of \model: (I) shared representation
 warm-up with early freezing; (II) private source specialization; (III)
 shared-feature DIS estimation; and (IV) gated target inference.}
 \label{fig:arch}
@@ -432,7 +427,7 @@ $f_\theta$ & shared encoder (parameters $\theta$) \\
 $z = f_\theta(x)$ & shared representation, $z \in \mathbb{R}^h$ \\
 $g_{\phi_m}$ & private classification head of source $m$ \\
 $D_{\omega_m}$ & domain discriminator for source $m$ on frozen shared features \\
-$a_m$ & validation domain AUC for separating $f_\theta(S_m)$ from $f_\theta(T)$ \\
+$a_m$ & validation domain AUC, used as a threshold-free separability statistic \\
 $\overline{\dis}_m$ & project-level shared-feature DIS score \\
 $\bar w_m$ & gate weight of source $m$ \\
 $\hat{y}_t$ & final gated prediction for target module $x_t$ \\
@@ -443,66 +438,90 @@ $\varepsilon$ & floor threshold for gate weights \\
 \end{tabular}}
 \end{table}
 
-\subsection{Shared Encoder: Implicit Cross-Domain Alignment}
+\subsection{Shared Encoder: Pooling Cross-Source Supervision}
 \label{sec:shared}
-Instead of training a fully independent model per source, \textsc{DIG-MoE} ties all
-sources to a single shared encoder $f_\theta:\mathbb{R}^d\!\to\!
-\mathbb{R}^h$ (two hidden layers, $128$--$128$, ReLU, dropout $0.2$). During the
-joint phase, $f_\theta$ receives gradients from every source's
-classification loss, so it is driven toward features that are simultaneously
-predictive for all sources. Features that are idiosyncratic to a single source
-yield conflicting gradients and are suppressed, whereas features that generalize
-across sources are reinforced. The encoder therefore performs implicit
-cross-domain alignment: a shared, domain-invariant representation emerges from
-multi-source training itself, with no explicit distribution-matching loss.
+Instead of training a fully independent model per source, \model ties all
+sources to a shared encoder $f_\theta:\mathbb{R}^d\!\to\!\mathbb{R}^h$
+(two hidden layers, $128$--$128$, ReLU, dropout $0.2$). During the joint phase,
+source classification losses update the same encoder parameters, while each
+private head learns its own prediction function.
+
+\paragraph{Design rationale, not an invariance guarantee.}
+Within a metric-compatible benchmark family, the sources may contain reusable
+relationships among software metrics. Parameter sharing lets their supervised
+signals contribute to one feature extractor instead of learning $M$ separate
+extractors. This may help when individual sources have limited data, but the
+statistical benefit is an empirical hypothesis. At a fixed encoder/head
+architecture, replacing $M$ encoders with one reduces parameter duplication
+and permits reuse of the target encoding across heads; measured training and
+inference costs must still be reported separately.
+
+\paragraph{Competing explanation: a source-biased compromise.}
+The classification objective rewards source prediction, not equality of the
+encoded source and target distributions. A feature specific to one project
+need not generate a conflicting gradient: it can remain in the representation
+and be used by that project's private head. Even when source gradients
+conflict, their combination does not guarantee removal of the corresponding
+features. Source sample counts, update frequencies, loss weighting, and task
+difficulty can influence which sources dominate the shared updates. Thus
+features useful on the training sources may still be unsuitable for a held-out
+target. No explicit distribution-matching loss is imposed, and we do not claim
+that sharing necessarily suppresses project identity or yields domain invariance.
+
+\paragraph{What must be tested.}
+The relevant questions are whether sharing improves target prediction under
+controlled training conditions, which sources lose predictive quality when
+sharing is introduced, and how these outcomes trade off against cost. The
+planned comparisons in Section~\ref{sec:shared-controls} address these
+questions. The existing diagnostics in Section~\ref{sec:rq5} do not prove
+alignment or establish a universal mechanism.
 
 \subsection{Private Heads: Preserving Source Specialization}
 \label{sec:private}
-A purely shared model, however, would force one decision boundary onto
-heterogeneous sources and reintroduce the interference of L1. \textsc{DIG-MoE}
-therefore equips each source $m$ with a private head
-$g_{\phi_m}:\mathbb{R}^h\!\to\![0,1]$ ($128\!\to\!64\!\to\!1$). Each head learns
-the defect boundary of its own source on top of the shared representation, so
-source-specific calibrations never collide. This shared-private split recovers
-the specialization benefit of one-expert-per-source while sharing the encoder,
-which is both statistically beneficial (the encoder pools evidence from all
-sources) and computationally cheap (one encoder instead of $M$). Each head is
-trained with a class-weighted binary cross-entropy that counters the severe
-imbalance of defect data:
+A single shared head uses one decision function across heterogeneous sources.
+To allow source-specific predictions, \model equips each source $m$ with a
+private head $g_{\phi_m}:\mathbb{R}^h\!\to\![0,1]$
+($128\!\to\!64\!\to\!1$). Head parameters are source-specific, while their
+updates can still interact through the shared encoder during joint training.
+Sharing reduces encoder duplication, but neither a statistical benefit nor
+absence of gradient interference follows from the architecture alone.
+The proposed formulation uses the following class-weighted binary cross-entropy:
 \begin{equation}
 \mathcal{L}_{cls}^m = -\frac{1}{n_m}\sum_{i=1}^{n_m}\Big[
   \pi\, y_i^m \log g_{\phi_m}(f_{\theta}(x_i^m))
   + (1{-}y_i^m)\log\big(1{-}g_{\phi_m}(f_{\theta}(x_i^m))\big)\Big],
 \end{equation}
 where $\pi$ is the inverse-frequency weight of the defective class.
+\auditnote{The inspected shared-private training functions use ordinary BCE with source-constant batch weights, not the positive-class factor $\pi$ above. Because batches contain one source and normalize by their total weight, the source factor largely cancels. The selected loss and evaluated implementation must be reconciled.}
 
 \subsection{Early Freezing: Brief Sharing, Then Specialize}
 \label{sec:freeze}
-How long should the shared encoder be trained jointly? A longer joint phase
-exposes $f_\theta$ to more data, but it also lets heterogeneous source
-gradients pull the shared parameters in conflicting directions, eroding the
-domain-invariance that makes the encoder useful. We resolve this with an
-early-freezing schedule:
+How long should the shared encoder be trained jointly? Additional epochs
+change optimization on the existing source data, not the number of unique
+observations. They may improve or degrade transfer depending on the task.
+We examine the following early-freezing schedule:
 \begin{itemize}
   \item Joint phase (epochs $1$ to $F_{\!f}$): iterate over all sources;
   each source's gradient updates the shared encoder and its own private
-  head. The encoder rapidly converges to a transferable representation.
+  head. Transferability of the resulting representation is assessed empirically.
   \item Specialization phase (epochs $F_{\!f}{+}1$ to $E$): freeze
-  $f_\theta$; train only the private heads $\{g_{\phi_m}\}$ on the fixed shared
-  representation.
+  the parameters of $f_\theta$; train only the private heads
+  $\{g_{\phi_m}\}$. Features are deterministic only if stochastic layers
+  such as encoder dropout are also placed in evaluation mode.
 \end{itemize}
-We find empirically (Section~\ref{sec:rq2}) that a small $F_{\!f}$ (about five epochs)
-is substantially better than training the encoder for the full schedule: the encoder
-needs only a few epochs to capture cross-source structure, after which continued
-joint training is harmful. We analyze this bias--variance effect in
-Section~\ref{sec:theory} and quantify it in Sections~\ref{sec:rq2} and~\ref{sec:rq5}.
+The reported sensitivity study in Section~\ref{sec:rq2} attains its highest
+mean AUC near $F_{\!f}{=}5$ in the examined configuration. This is not a
+universal stopping rule or proof that further shared training is harmful.
+The interpretation in Section~\ref{sec:bv} remains a hypothesis, and a
+controlled comparison must distinguish encoder freezing from dropout behavior
+and optimizer-state resets.
 
 \subsection{Learned Shared-Feature Domain-Indistinguishability Gating}
 \label{sec:gate}
 To combine the private heads we need a per-source transferability weight. Recent
 work on transferability estimation~\cite{ding2024transreview} emphasizes that
 such scores are most informative when computed in a learned feature space rather
-than raw input space. Following this insight, \textsc{DIG-MoE} learns its gate in the frozen
+than raw input space. Following this insight, \model learns its gate in the frozen
 shared-feature space. After early freezing, we encode the $m$-th source and the
 target as $Z_{S_m}=f_\theta(S_m)$ and $Z_T=f_\theta(T)$. We then train a
 lightweight domain discriminator $D_{\omega_m}:\mathbb{R}^h\!\to\![0,1]$ to
@@ -512,17 +531,22 @@ separate balanced samples from these two encoded sets:
   d_k\log D_{\omega_m}(z_k)
   +(1{-}d_k)\log\big(1{-}D_{\omega_m}(z_k)\big)\Big],
 \end{equation}
-where $z_k\in Z_{S_m}\cup Z_T$ and $d_k\in\{0,1\}$ is the domain label ($1$ for
-target). Let $a_m$ be the validation AUC of this discriminator. If $a_m$ is close
-to $0.5$, the source and target are indistinguishable in the learned shared
-feature space; if it is close to $1$, they are easily separable. We therefore
-define the project-level shared-feature DIS as
+where $z_k\in Z_{S_m}\cup Z_T$ and $d_k\in\{0,1\}$ is the domain label
+($1$ for target). Let $a_m$ be the held-out AUC of this fitted discriminator.
+A score near $0.5$ indicates little observed ranking discrimination on those
+samples, not equality of the underlying distributions. Values near $1$ or $0$
+indicate strong ranking in either orientation. Define the project-level DIS as
+the following transform of that score:
 \begin{equation}
 \overline{\dis}_m = 1 - 2\,\big|a_m-\tfrac12\big|,
 \label{eq:dis}
 \end{equation}
-so larger values indicate smaller source--target divergence. We form a soft gate
-by a temperature-$\tau$ softmax with a floor $\varepsilon$ to retain all sources:
+so larger values mean smaller $|a_m-1/2|$ for the fitted discriminator. This
+is not an established ordering of true domain divergences. DIS cannot rule out
+conditional shift, label-prior differences, poor expert calibration, or
+undetected feature differences. In the proposed softmax formulation,
+$\varepsilon\in[0,1]$ mixes the softmax with uniform weights, giving each source
+a minimum weight of $\varepsilon/M$ (not $\varepsilon$):
 \begin{equation}
 \bar w_m=(1{-}\varepsilon)\,
 \frac{\exp(\overline{\dis}_m/\tau)}
@@ -542,24 +566,27 @@ granularity choice, so we adopt the simpler project-level shared-feature DIS gat
 by default.
 
 \subsection{Training Procedure}
-Algorithm~\ref{alg:dimoe} summarizes training in two stages. After rebalancing
-each source with SMOTE, Stage~1 trains the shared encoder and private
-heads jointly for $F_{\!f}$ epochs, freezes the encoder, and trains the heads to
-convergence on the fixed representation; Stage~2 then trains per-source
-discriminators on the frozen features to obtain the project-level DIS and the
-gate. Because only one encoder is trained (shared across sources), the
+Algorithm~\ref{alg:dimoe} summarizes training in two stages. SMOTE is applied
+only to each labeled source training set; the unlabeled target remains unchanged
+and is never used to generate synthetic samples. Stage~1 trains the shared
+encoder and private heads jointly for $F_{\!f}$ epochs, freezes the encoder, and
+trains the heads to convergence on the fixed representation; Stage~2 then
+trains per-source discriminators on the frozen features to obtain the
+project-level DIS and the gate. The discriminator's train/validation split is
+performed after feature extraction and uses domain labels only. Because only one encoder is trained (shared across sources), the
 cost is dominated by a single backbone rather than $M$ independent ones, giving a
 $\sim$$9\times$ speedup over an Indep-MoE design (Section~\ref{sec:rq3}).
 
 \begin{algorithm}[t]
-\caption{\textsc{DIG-MoE} training (Stages~I--III; Stage~IV is inference)}
+\caption{\model training (Stages~I--III; Stage~IV is inference)}
 \label{alg:dimoe}
 \begin{algorithmic}[1]
 \Require sources $\{S_m\}_{m=1}^{M}$, target $T$ (unlabeled), freeze epoch
 $F_{\!f}$, total epochs $E$, temperature $\tau$, floor $\varepsilon$
 \Ensure shared encoder $f_\theta$, private heads $\{g_{\phi_m}\}$, gate
 $\{\bar w_m\}$
-\State $\{S_m\}\gets\textsc{Smote}(\{S_m\})$ \Comment{rebalance each source}
+\State $S_m^{\mathrm{train}}\gets\textsc{Smote}(S_m)$ for each labeled source;
+keep unlabeled $T$ unchanged \Comment{source-side rebalancing only}
 \State initialize $\theta,\{\phi_m\}$
 \State \textbf{Stage I--II: shared-private training with early freezing}
 \For{epoch $=1$ \textbf{to} $E$}
@@ -589,90 +616,112 @@ $\{\bar w_m\}$
 \end{algorithmic}
 \end{algorithm}
 
-\subsection{Theoretical Justification}
+\subsection{Theoretical Context and Scope}
 \label{sec:theory}
-We ground both the gate and the early-freezing schedule in the theory of
-learning from different domains. For a hypothesis class $\mathcal{H}$ and
-marginals $\mathcal{D}_S,\mathcal{D}_T$, the target error of any
-$h\in\mathcal{H}$ obeys
+Classical domain-adaptation theory provides context rather than a new guarantee
+for \model. For binary classifiers in a hypothesis class $\mathcal{H}$ and
+source and target joint distributions with feature marginals
+$\mathcal{D}_S,\mathcal{D}_T$, the standard population bound on the
+$0$--$1$ error is~\cite{bendavid2010}
 \begin{equation}
 \epsilon_T(h)\le \epsilon_S(h)+\tfrac12\,
 d_{\mathcal{H}\Delta\mathcal{H}}(\mathcal{D}_S,\mathcal{D}_T)
 +\lambda^*,
 \label{eq:bendavid}
 \end{equation}
-with $\lambda^*=\min_h(\epsilon_S(h)+\epsilon_T(h))$ the ideal joint error. The
-divergence is empirically estimable from a domain classifier $D$; equivalently,
-its balanced-domain accuracy or AUC increases as source and target become more
-separable.
+with $\lambda^*=\inf_{h\in\mathcal{H}}(\epsilon_S(h)+\epsilon_T(h))$ the
+ideal joint classification error. The divergence is a supremum of marginal
+probability differences over the disagreement class
+$\mathcal{H}\Delta\mathcal{H}$. Connecting it to balanced domain-classification
+error requires an appropriate, sufficiently optimized discriminator class and
+statistical estimation assumptions. The balanced accuracy of an arbitrary
+logistic classifier is not automatically that divergence, and its AUC is a
+different statistic. Moreover, the unknown joint-error term means that even a
+small marginal divergence does not ensure a small target error. Conditional
+label differences and model misspecification can keep $\lambda^*$ large.
 
-\begin{proposition}[Shared-feature DIS as a divergence proxy]
-\label{prop:dis}
-If $D_{\omega_m}$ is (locally) Bayes-optimal on the frozen shared feature space,
-then $\overline{\dis}_m=1-2|a_m-\tfrac12|$ is a monotone decreasing proxy for the
-source--target $\mathcal{H}$-divergence between $f_\theta(\mathcal{D}_{S_m})$ and
-$f_\theta(\mathcal{D}_T)$. A larger $\overline{\dis}_m$ corresponds to a smaller
-divergence and a tighter bound in Eq.~\eqref{eq:bendavid}.
-\end{proposition}
-\noindent Proof sketch. The validation domain AUC $a_m$ measures how well a
-classifier separates the encoded source distribution $f_\theta(\mathcal{D}_{S_m})$
-from the encoded target distribution $f_\theta(\mathcal{D}_T)$. For a balanced
-domain task, $|a_m-\tfrac12|$ grows monotonically with domain separability, while
-$\overline{\dis}_m=1-2|a_m-\tfrac12|$ decreases monotonically with it. Hence the
-shared-feature DIS is largest when the two encoded domains are indistinguishable
-and smallest when they are easily separable, giving the required inverse relation
-to the empirical domain divergence. Full proof in Appendix~\ref{app:proofs}. \qed
+\paragraph{What AUC-based DIS does and does not measure.}
+For the particular discriminator used by the method,
+Eq.~\eqref{eq:dis} is a decreasing transform of $|a_m-1/2|$ by construction.
+For $a_m\in[0,1]$, DIS lies in $[0,1]$, equals $1$ at $a_m=1/2$, and equals
+$0$ at $a_m\in\{0,1\}$. These are algebraic properties of a ranking statistic,
+not a theorem ordering true domain divergences across project pairs. A held-out
+AUC near $1/2$ can result from limited discriminator capacity, insufficient
+training or data, or sampling variability; it does not prove equality of the
+domains. A high or reversed AUC indicates that the fitted score ranks the
+sampled domains apart, not that all relevant label mechanisms are captured.
+We therefore use DIS as a heuristic compatibility score, not as an exact
+$\mathcal{H}\Delta\mathcal{H}$-divergence estimate or a certificate of expert
+reliability. Replacing AUC with balanced accuracy would change the algorithm
+and require new experiments without removing these estimation assumptions.
+For a gate using only input features, pure label corruption at fixed feature
+marginals is not directly observable. A label-dependent learned representation
+could alter this signal indirectly, but that possibility requires a separate
+empirical test.
 
-\begin{theorem}[Gated target-error bound]
-\label{thm:bound}
-For the gated predictor $F=\sum_m \bar w_m h_m$ with $h_m=g_{\phi_m}\!\circ
-f_\theta$,
+\begin{proposition}[Standard convex-mixture risk inequality]
+\label{prop:convexmix}
+Condition on the fitted experts and project-level gate. Let $P_T$ denote
+the target joint distribution, distinct from the observed unlabeled sample $T$.
+Let $h_m(x)\in[0,1]$ be the fitted expert scores, let $\bar w_m\ge0$ with
+$\sum_m\bar w_m=1$ be fixed project-level weights under this conditioning,
+and let the same loss $\ell(p,y)$ be convex in $p$ for every label $y$.
+Assume the expert risks
+$\mathcal{R}^{\ell}_{T}(h_m)=\mathbb{E}_{(x,y)\sim P_T}[\ell(h_m(x),y)]$
+are finite. For $F(x)=\sum_m\bar w_m h_m(x)$,
 \begin{equation}
-\epsilon_T(F)\le \sum_{m=1}^{M}\bar w_m\Big(
-  \epsilon_{S_m}(h_m)
-  +\tfrac12\, d_{\mathcal{H}\Delta\mathcal{H}}\!\big(f_\theta(\mathcal{D}_{S_m}),
-  f_\theta(\mathcal{D}_T)\big) +\lambda_m^*\Big).
+\mathcal{R}^{\ell}_{T}(F)\le
+\sum_{m=1}^{M}\bar w_m\mathcal{R}^{\ell}_{T}(h_m).
+\label{eq:convexmix}
 \end{equation}
-Because $\bar w_m$ increases with $\overline{\dis}_m$
-(Proposition~\ref{prop:dis}) and hence decreases with the divergence, the gate
-concentrates weight on low-divergence sources, minimizing the right-hand side
-and suppressing negative transfer.
-\end{theorem}
-\noindent Proof sketch. Convexity and Jensen's inequality give
-$\epsilon_T(F)\le\sum_m\bar w_m\,\epsilon_T(h_m)$; applying
-Eq.~\eqref{eq:bendavid} to each term yields the bound. \qed
+\end{proposition}
+\noindent Proof sketch. Apply convexity pointwise to the expert scores and
+then take the target expectation. The complete argument is given in
+Appendix~\ref{app:proofs}.
 
-\begin{corollary}[Variance control governs granularity and freezing]
-\label{cor:bv}
-Let a transferability (or feature) estimate have bias $b$ and variance
-$\sigma^2$, contributing $b^2+\sigma^2$ to its mean-squared error. A
-sample-level or long-jointly-trained estimate is low-bias but
-high-variance ($\sigma^2$ large); a project-level or early-frozen
-estimate trades a small increase in bias for a large reduction in variance.
-Two regimes follow. (a)~When the representation variance is uncontrolled
-(e.g.\ independent experts, or a shared encoder trained too long), the
-finer/later choice inflates $\sigma^2$ and the coarser/earlier-frozen estimate
-attains lower error and, via Theorem~\ref{thm:bound}, a tighter bound.
-(b)~Once a brief, early-frozen shared encoder has already collapsed the
-representation variance, the residual $\sigma^2$ contributed by routing
-granularity is small relative to $b^2$, so error becomes insensitive to
-granularity: fine and coarse gating perform alike. The preference for coarse
-routing therefore weakens precisely to the extent that variance has already been
-suppressed upstream, and reverses only when sample size grows large enough to
-make $\sigma^2$ negligible everywhere.
-\end{corollary}
-\noindent This single principle, reduce variance where it
-dominates, explains both empirical findings under one mechanism. Early
-freezing helps (Section~\ref{sec:rq2}) because a brief shared phase captures
-transferable structure while a frozen encoder prevents heterogeneous source
-gradients from re-inflating representation variance. The same variance
-collapse then renders gating granularity nearly irrelevant (Section~\ref{sec:rq4}):
-having already removed the dominant variance term upstream, sample- and
-project-level routing differ negligibly. Thus the much-diminished
-granularity gap is not a null result but a prediction confirmed: the
-bias--variance account says coarse routing should matter only when representation
-variance is otherwise uncontrolled, and our shared-private encoder controls it by
-design. Full proof in Appendix~\ref{app:proofs}.
+This is a standard property of convex losses, not a new transfer bound.
+Binary cross-entropy is convex in a probability prediction on $(0,1)$;
+clipping predictions away from the endpoints ensures finite risk.
+The $0$--$1$ loss is not convex in the probability score, so the same Jensen
+step cannot be applied to thresholded classification error. Likewise,
+Eq.~\eqref{eq:bendavid}, stated for $0$--$1$ error, cannot be converted into a
+BCE transfer bound simply by changing the risk notation.
+Equation~\eqref{eq:convexmix} contains unobserved target expert risks: it does
+not show that DIS minimizes them, that the mixture is better than the best
+expert, or that AUC or MCC improves. Sample-dependent weights would instead
+remain inside the expectation and require a separate statement. No
+finite-sample or imbalance-specific guarantee is claimed.
+
+\subsubsection{Bias--variance as an explanatory hypothesis}
+\label{sec:bv}
+Classical bias--variance reasoning~\cite{jacobs1997biasvar} motivates testing
+simpler routing and shorter shared training in small-data settings. It does
+not, by itself, prove that these choices lower prediction variance or target
+error. A squared-error decomposition requires a specified random estimator,
+a fixed estimand, and a distribution over repeated training samples or seeds;
+neither domain AUC nor classification performance supplies that decomposition.
+The standard identity also retains an irreducible-noise term when predicting
+a random response. Accordingly, we do not infer a representation-variance
+collapse from a performance curve or a small routing-granularity difference.
+
+Freezing stops encoder parameter updates, but its effect on accuracy depends
+on representation quality, optimization state, architecture, and data. A
+parameter-frozen encoder can still produce stochastic features if dropout
+remains in training mode. Resetting the optimizer at freezing also changes
+private-head optimization and should be controlled before attributing an effect
+to encoder freezing alone. Gradient conflict and domain-classifier AUC are
+useful diagnostics, not direct measurements of prediction variance.
+Project-level and sample-level routing need not have a universally ordered
+bias or variance, and additional unlabeled target samples do not automatically
+make longer supervised source training preferable.
+
+The tests in Sections~\ref{sec:rq2}, \ref{sec:rq4}, and \ref{sec:rq5} should
+therefore be read as configuration-dependent empirical evidence. Establishing a
+variance mechanism would require an explicitly defined prediction-variability
+measure across matched runs, control for optimizer resets and encoder dropout,
+and replication across training budgets and capacities. This is an explanatory
+hypothesis and an experimental agenda, not a corollary of
+Proposition~\ref{prop:convexmix}.
 
 %% =====================================================================
 \FloatBarrier
@@ -709,10 +758,12 @@ Kamei   & 2 & 9{,}466--20{,}431 & 14 \\
 \end{table}
 
 \subsection{Evaluation Protocol}
-We use a strict leave-one-project-out (LOPO) protocol within each family: one
-project is the target and the remaining same-family projects are sources. No
-target labels are used during training, source weighting, or model selection.
-Every configuration is repeated $30$ times with different seeds; we report means.
+The intended leave-one-project-out (LOPO) protocol operates within each family:
+one project is the target and the remaining same-family projects are sources.
+Target defect labels must be restricted to final evaluation, not training,
+source weighting, or configuration selection. This requirement has not yet
+been certified for the historical runs.
+\auditnote{The inspected scripts call label-dependent SMOTE for all projects before excluding the target from source training. Target synthetic samples are not observed in the source training input, but target labels enter preprocessing and can affect a shared random stream. Source/target feature-union normalization is transductive and is a separate issue from target-label use. Repeat budgets also differ: the standard ablation cache has 30 repeats per project, tuning2 has 50, and the noise cache aggregates 5 training repeats over 19 targets. No blanket 30-repeat claim applies to every configuration.}
 
 \subsection{Evaluation Metrics}
 We report AUC (threshold-independent, robust to the severe class
@@ -725,7 +776,7 @@ where module size is available. We further use the Negative Transfer Rate
 
 \subsection{Baselines}
 \label{sec:baselines}
-We compare \textsc{DIG-MoE} against three families of methods. (i)
+We compare \model against three families of methods. (i)
 Pooled single-model: \textsc{AllSourceNN} (one network on pooled sources)
 and \textsc{AllSourceMMD} (pooled with global MMD alignment). (ii)
 Domain adaptation: TCA, CORAL, KMM, DANN, and JMMD. (iii)
@@ -739,29 +790,43 @@ shared encoder), which corresponds to the architecture without our shared-encode
 component.
 
 \subsection{Implementation Details}
-The shared encoder is a two-hidden-layer MLP ($128$--$128$, ReLU, dropout $0.2$);
-each private head is $128\!\to\!64\!\to\!1$ with a sigmoid output; each DIS score
-is computed by a lightweight logistic domain discriminator on frozen shared
-features. Software metrics are min--max normalized per project, and class
-imbalance is handled with inverse-frequency class weights (an
-alternative to oversampling such as SMOTE~\cite{chawla2002smote}).
-Optimization uses Adam (learning rate $10^{-3}$), batch size $64$. We train for
-a total of $E{=}20$ epochs and freeze the shared encoder after
-$F_{\!f}{=}5$ epochs (the configuration analyzed in Section~\ref{sec:rq2}); unless
-otherwise stated we set $\tau{=}1.0$ and the gate floor $\varepsilon{=}0.05$. All
-code and data splits will be released.
+% AUDIT: this inherited description is not yet reconciled across scripts.
+% tuning2/noise/ablation use input-feature DIS before network training;
+% ablation and tuning2 resample all projects before excluding the target;
+% source-loss class weighting, optimizer reset, and discriminator independence
+% require verification. Do not certify target-label isolation from this text.
+The inspected shared-private models use a two-hidden-layer encoder
+($128$--$128$, ReLU, dropout $0.2$) and source-specific heads with sigmoid
+outputs. Software metrics are min--max normalized using the combined source--
+target feature range within each family. This uses unlabeled target features
+and must be identified as transductive preprocessing.
+The inspected ablation, tuning2, and noise paths fit a lightweight logistic
+domain classifier on input features before network training. They clip DIS
+scores and normalize by their sum, rather than using the proposed
+frozen-feature residual-softmax rule. Their domain train/validation split
+occurs after source resampling; domain labels do not by themselves ensure an
+independent holdout when original and synthetic samples are related.
+These training functions have no defect-validation-driven early stopping and
+use fixed epoch counts, but independence of configuration selection from target
+performance remains to be established. Adam ($10^{-3}$), batch size $64$,
+$E{=}20$, and a five-epoch joint phase are the inspected settings. Freezing
+rebuilds Adam and leaves encoder dropout active in training mode, so it also
+changes private-head optimizer state and does not yield deterministic features.
+The proposed $\tau$ and residual floor are not parameters of the inspected
+clipped-score gate. Exact run configurations, preprocessing tests, and
+source/target split records are required before certifying reproducibility.
 
 \subsection{Statistical Testing}
 \label{sec:stats}
-For omnibus comparison across all methods we use the Friedman test
-on per-project rankings. For pairwise comparison of \textsc{DIG-MoE} against
-each baseline (and each ablated variant) we use the Wilcoxon signed-rank
-test at $\alpha{=}0.05$, paired by project, with Benjamini--Hochberg (BH)
-correction~\cite{benjamini1995bh} for the false discovery rate. We summarize
-pairwise outcomes as Win/Tie/Lose (W/T/L) at the $\pm0.005$ threshold and
-quantify practical magnitude with Cliff's~$\delta$; where methods are
-statistically indistinguishable we group them into Scott--Knott ESD
-tiers~\cite{tantithamthavorn2019sk}.
+The intended analysis uses Friedman rankings and project-paired Wilcoxon
+signed-rank comparisons at $\alpha{=}0.05$, with an explicitly defined
+comparison family for Benjamini--Hochberg (BH) correction~\cite{benjamini1995bh}.
+W/T/L counts at $\pm0.005$ summarize numerical margins, not hypothesis-test
+outcomes. Cliff's~$\delta$ addresses effect magnitude; failure to detect a
+significant difference does not demonstrate equivalence. Scott--Knott ESD
+tiers~\cite{tantithamthavorn2019sk}, if reported, require a reproducible
+analysis of the same verified project-level results.
+\auditnote{The historical statistics are retained pending provenance checks. The inspected ablation plotting code calls Wilcoxon without BH adjustment, and a cached statistical-testing script targets an independent-expert method rather than the shared-private full model. The retained p-values, correction family, effect sizes, and W/T/L counts must therefore be regenerated from a consistent result set before inferential conclusions are certified.}
 
 \subsection{Research Questions}
 We organize the evaluation around the five research questions stated in
@@ -775,12 +840,12 @@ mechanism.
 \label{sec:results}
 
 We report the evidence in the order of the paper's argument rather than as an
-experiment inventory. RQ1 first establishes whether \textsc{DIG-MoE} improves
+experiment inventory. RQ1 first establishes whether \model improves
 over existing CPDP/MSCPDP methods. RQ2 then asks whether the improvement follows
 from the proposed design choices. RQ3 examines engineering utility, RQ4 tests
 robustness, and RQ5 closes the loop with representation-level evidence.
 
-\subsection{RQ1: How Effective Is \textsc{DIG-MoE} Against State-of-the-Art CPDP Methods?}
+\subsection{RQ1: How Effective Is \model Against State-of-the-Art CPDP Methods?}
 \label{sec:rq1}
 
 Before analyzing individual components, we first ask the question a practitioner
@@ -788,25 +853,26 @@ or reviewer would ask: does the complete method improve over strong CPDP and
 MSCPDP baselines under the same leave-one-project-out protocol?
 
 \paragraph{Data.}
-Table~\ref{tab:sota} compares \textsc{DIG-MoE} against $11$ baselines ($25$
+Table~\ref{tab:sota} compares \model against $11$ baselines ($25$
 projects, $30$ repeats), spanning published CPDP methods and domain-adaptation
-methods. \textsc{DIG-MoE} ranks first in AUC ($0.7841$) and
-significantly outperforms $9$ of $11$ baselines ($p{<}0.05$, BH-corrected),
-including recent multi-source methods such as MASTER, 3SW-MSTL, MHCPDP, and
-eCPDP. The two closest competitors remain statistically on par: Indep-MoE
-($0.7753$, $p{=}0.071$) and DSSDPP ($0.7733$, $p{=}0.059$), a result we report
-conservatively rather than overstating small numerical differences.
+methods. \model has the largest reported mean AUC ($0.7841$).
+The legacy analysis reports significant differences against most baselines,
+but the inferential claims remain conditional on the statistical audit in
+Section~\ref{sec:stats}. No significant AUC difference from independent
+experts ($0.7753$) or DSSDPP ($0.7733$) is reported; this is not an equivalence
+result. The DSSDPP p-value in the inherited prose disagreed with
+Table~\ref{tab:stat}; no unverified choice between those values is made here.
 
 \begin{table}
 \centering
-\caption{\textsc{DIG-MoE} vs.\ baselines ($25$ projects, $30$ repeats), sorted by mean AUC. $p$: Wilcoxon (BH-corrected); $^{*}p{<}0.05$, $^{**}p{<}0.01$; W/T/L at $\pm0.005$.}
+\caption{\model vs.\ baselines ($25$ projects, $30$ repeats), sorted by mean AUC. $p$: Wilcoxon (BH-corrected); $^{*}p{<}0.05$, $^{**}p{<}0.01$; W/T/L at $\pm0.005$.}
 \label{tab:sota}
 \small
 \begin{tabular}{llrrl}
 \toprule
 \# & Method & AUC & $\Delta$AUC & W/T/L \\
 \midrule
-1 & \textbf{\textsc{DIG-MoE}} & \textbf{0.7841} & --- & --- \\
+1 & \textbf{\model} & \textbf{0.7841} & --- & --- \\
 2 & Indep.\ experts & 0.7753 & $+0.0088$ & 15/0/10 \\
 3 & DSSDPP & 0.7733 & $+0.0108$ & 16/0/9 \\
 4 & MHCPDP & 0.7719 & $+0.0122^{*}$ & 19/0/6 \\
@@ -823,17 +889,17 @@ conservatively rather than overstating small numerical differences.
 \end{table}
 
 \paragraph{Per-project breakdown.}
-Table~\ref{tab:perproject} reports \textsc{DIG-MoE}'s AUC and MCC on all $25$
+Table~\ref{tab:perproject} reports \model's AUC and MCC on all $25$
 target projects ($30$ repeats). Performance is consistently strong across
 benchmark families, with AUC exceeding $0.80$ on $13$ of $25$ targets and peaking
 at $0.91$ (jruby). The few harder targets (mylyn, zxing, bugzilla) are precisely
 those with extreme class imbalance or small module counts, where every method
-struggles; even there \textsc{DIG-MoE} remains above $0.64$ AUC.
+struggles; even there \model remains above $0.64$ AUC.
 
 
 \begin{table}
 \centering
-\caption{Per-project AUC and MCC of \textsc{DIG-MoE} ($25$ targets, $30$
+\caption{Per-project AUC and MCC of \model ($25$ targets, $30$
 repeats, LOPO).}
 \label{tab:perproject}
 \small
@@ -860,16 +926,16 @@ jruby         & 0.9100 & 0.4044 & \textbf{0.7841} & \textbf{0.3393} & \\
 \end{table}
 
 \paragraph{Head-to-head per-project comparison.}
-Table~\ref{tab:vspub} places \textsc{DIG-MoE} side by side with five strong
+Table~\ref{tab:vspub} places \model side by side with five strong
 multi-source baselines (ASCSA, MASTER, BurakFilter, DSSDPP, 3SW-MSTL) on every
-target, for both AUC and MCC, with per-method Win/Tie/Loss. \textsc{DIG-MoE}
+target, for both AUC and MCC, with per-method Win/Tie/Loss. \model
 attains the best average on both metrics and wins the majority of pairwise
 project comparisons against each baseline; the closest competitors (DSSDPP,
 3SW-MSTL) are competitive on a subset of large projects but trail on average.
 
 \begin{table*}
 \centering
-\caption{Per-project AUC and MCC ($30$ repeats, LOPO): \textsc{DIG-MoE} vs.\ ASCSA
+\caption{Per-project AUC and MCC ($30$ repeats, LOPO): \model vs.\ ASCSA
 and published multi-source methods (MASTER, BurakFilter, DSSDPP, 3SW-MSTL).
 \textbf{Best} per metric per row in bold; per-method Win/Tie/Loss given for AUC
 and MCC separately.}
@@ -881,7 +947,7 @@ and MCC separately.}
 \toprule
 \multirow{2}{*}{Target} & \multicolumn{6}{c}{AUC} & & \multicolumn{6}{c}{MCC} \\
 \cmidrule(lr){2-7}\cmidrule(lr){9-14}
- & \textsc{DIG-MoE} & ASCSA & MASTER & Burak & DSSDPP & 3SW & & \textsc{DIG-MoE} & ASCSA & MASTER & Burak & DSSDPP & 3SW \\
+ & \model & ASCSA & MASTER & Burak & DSSDPP & 3SW & & \model & ASCSA & MASTER & Burak & DSSDPP & 3SW \\
 \midrule
 Apache & 0.76 & 0.73 & \textbf{0.78} & 0.77 & 0.77 & 0.76 & & \textbf{0.30} & 0.38 & \textbf{0.47} & 0.36 & 0.33 & 0.36 \\
 Safe & 0.82 & 0.84 & 0.79 & 0.79 & \textbf{0.85} & 0.80 & & 0.48 & 0.48 & 0.45 & 0.46 & \textbf{0.53} & 0.49 \\
@@ -922,22 +988,21 @@ $\chi^2{=}49.7$, $p<1\times10^{-7}$). Table~\ref{tab:stat} reports post-hoc
 Wilcoxon signed-rank tests (BH-corrected) together with two effect-size
 measures (Vargha--Delaney $\hat A_{12}$ and Cliff's $\delta$) as recommended for
 software-analytics comparisons where statistical and practical significance must
-both be assessed. \textsc{DIG-MoE} is significantly better, with small-to-medium
+both be assessed. \model is significantly better, with small-to-medium
 effect sizes, than MASTER, ASCSA, MHCPDP, eCPDP, and the domain-adaptation
 baselines; against the strongest recent baselines (DSSDPP, independent experts)
-the difference is not significant and the effect size is negligible. We report
-these ties openly and return to them in Section~\ref{sec:discussion}.
+the legacy analysis reports no significant difference and negligible effect
+sizes. These are reported test outcomes, not demonstrated equivalence, and
+remain subject to the result-provenance and correction audit.
 
 \begin{table}
 \centering
-\caption{Significance with effect sizes: Wilcoxon (BH-corrected) $p$,
-Vargha--Delaney $\hat A_{12}$, and Cliff's $\delta$ for \textsc{DIG-MoE} vs.\ each
-method (AUC). $\checkmark$ marks $p<0.05$.}
+\caption{Historical reported Wilcoxon $p$ values, Vargha--Delaney $\hat A_{12}$, and Cliff's $\delta$ for \model vs.\ each method (AUC). The table's BH designation and $\checkmark$ annotations are retained pending verification of inputs and the correction family; they are not newly validated statistics.}
 \label{tab:stat}
 \small
 \begin{tabular}{lcccc}
 \toprule
-\textsc{DIG-MoE} vs. & $p$ (BH) & sig. & $\hat A_{12}$ & Cliff's $\delta$ \\
+\model vs. & $p$ (BH) & sig. & $\hat A_{12}$ & Cliff's $\delta$ \\
 \midrule
 CORAL        & $<10^{-3}$ & \checkmark & 0.78 & $+0.560$ (L) \\
 MASTER       & $<10^{-3}$ & \checkmark & 0.66 & $+0.320$ (S) \\
@@ -955,45 +1020,48 @@ Indep.\ experts & $7.1\times10^{-2}$ & --- & 0.55 & $+0.104$ (N) \\
 \end{table}
 
 \paragraph{Explanation.}
-\textsc{DIG-MoE} attains the best accuracy while being statistically
-on par with the far more expensive Indep-MoE; the shared
-encoder buys a large efficiency advantage that we quantify in Section~\ref{sec:rq3}.
-The tie with DSSDPP is on AUC only; \textsc{DIG-MoE} leads it on MCC and Best-F1
-and, critically, on negative-transfer robustness (Section~\ref{sec:rq4}).
+\model has the largest reported mean AUC, without a reported significant
+AUC difference from independent experts. The reported timing comparison in
+Section~\ref{sec:rq3} requires hardware and measurement-scope verification.
+Reported mean MCC and Best-F1 exceed DSSDPP, but Best-F1 is a target-label
+threshold-sweep diagnostic unless a target-label-free threshold is specified.
+Both methods have the same reported oracle NTR ($48\%$), so these results do
+not show an NTR advantage over DSSDPP or a deployable source-selection guarantee.
 
 
 \paragraph{Answer to RQ1.}
-\textsc{DIG-MoE} delivers the strongest overall classification performance among
-the compared methods, ranking first in mean AUC and MCC, significantly improving
-over most baselines, and remaining statistically on par with only the strongest
-competitors. This establishes the empirical target that the following RQs explain
-and stress-test.
+The retained benchmark summaries rank \model first in mean AUC and MCC.
+They motivate further evaluation but do not establish equivalence to the closest
+competitors or superiority on every practical metric. Statistical and efficiency
+claims remain subject to the protocol, provenance, and measurement audits.
 
-\subsection{RQ2: Which Design Choices Make \textsc{DIG-MoE} Effective?}
+\subsection{RQ2: Which Design Choices Make \model Effective?}
 \label{sec:rq2}
 
-Having established overall effectiveness, we next test whether the gain comes
-from the proposed shared-private design and shared-feature DIS gate rather than
-from incidental implementation choices.
+We next examine component comparisons, while distinguishing numerical
+contrasts from isolated causal effects of architectural or training choices.
 
 \paragraph{Component ablation (data).}
-Table~\ref{tab:ablation} and Fig.~\ref{fig:ablation} report a leave-one-out
-ablation ($30$ repeats) that removes one component at a time from the full
-\textsc{DIG-MoE}. Removing the
-shared encoder reverts the model to Indep-MoE and is the
-single most damaging change on the backbone axis ($-0.0086$ AUC), whereas
-removing early freezing, i.e., training the shared encoder jointly for all $E{=}20$
-epochs, causes the largest drop overall ($-0.0174$ AUC), falling below
-even the independent-expert variant. Private heads contribute a smaller but
-near-significant gain ($-0.0055$, $p{=}0.055$), while removing the gate is
-statistically negligible on clean data ($-0.0011$, $p{=}0.916$); we revisit
-the gate's true role under noise in Section~\ref{sec:rq4}.
+Table~\ref{tab:ablation} and Fig.~\ref{fig:ablation} retain the historical
+component results. The standard ablation cache has $30$ repeats per project,
+but the displayed full-model reference has not been reconciled with that cache.
+The retained summaries show lower mean AUC without private heads or freezing,
+and a small, non-significant gate--uniform contrast in the legacy analysis.
+A p-value above $0.05$ is not evidence of equivalence and is not described as
+``near-significant.'' Different method-name seeds, optimizer reset at freezing,
+and differences in the independent-expert reference prevent interpreting every
+contrast as a single-factor matched ablation. Gate-specific attribution under
+noise remains unresolved (Section~\ref{sec:rq4}).
+\auditnote{The ablation cache reports Full mean AUC 0.7841241431, whereas the table retains 0.7839; tuning2 has a different 50-repeat budget. This resemblance does not prove historical table provenance. Do not interpret the inherited deltas or p-values as reconciled estimates. A matched gate--uniform comparison should reuse the same fitted heads and predictions.}
 
 \begin{table}
 \centering
-\caption{Leave-one-out ablation of \textsc{DIG-MoE} ($30$ repeats). $\Delta$AUC is
-relative to the full model; $p$ from Wilcoxon signed-rank (BH-corrected).}
+\caption{Historical component-ablation values retained for audit. The displayed full reference and repeat budget are not reconciled with the standard ablation cache; $\Delta$AUC and reported Wilcoxon $p$ values are not certified matched contrasts, and BH adjustment remains unverified.}
 \label{tab:ablation}
+% AUDIT: preserve inherited table until provenance is reconciled.
+% cached ablation SP_full (30 repeats) averages 0.7841241431;
+% the displayed 0.7839 matches tuning2 f5 (50 repeats: 0.7838772494).
+% Do not mix repeat budgets or recompute contrasts by a silent table edit.
 \small
 \setlength{\tabcolsep}{4pt}
 \resizebox{\columnwidth}{!}{%
@@ -1001,7 +1069,7 @@ relative to the full model; $p$ from Wilcoxon signed-rank (BH-corrected).}
 \toprule
 Configuration & Removed component & AUC & $\Delta$AUC & $p$ \\
 \midrule
-\textbf{Full \textsc{DIG-MoE}} & --- & \textbf{0.7839} & --- & --- \\
+\textbf{Full \model} & --- & \textbf{0.7839} & --- & --- \\
 $-$Gate     & DIS gate $\to$ uniform     & 0.7828 & $-0.0011$ & 0.916 \\
 $-$Private  & private heads $\to$ shared & 0.7784 & $-0.0055$ & 0.055 \\
 $-$Shared   & shared enc.\ (indep.\ experts) & 0.7753 & $-0.0086$ & 0.071 \\
@@ -1053,20 +1121,18 @@ none & 0.7708 & 0.3409 & $-0.0045$ \\
 \includegraphics[width=0.92\linewidth]{sp_freeze_analysis.pdf}
 \caption{Early-freezing effect (F1). AUC peaks at $F_{\!f}{=}5$ and declines for
 both earlier and later freezing; the dashed line marks the independent-expert
-baseline. The inverted-U is the empirical signature of variance control.}
+baseline. The curve alone does not identify a variance-control mechanism.}
 \label{fig:freeze}
 \end{figure}
 
 \paragraph{Explanation.}
-The backbone results confirm the design: a shared encoder pools cross-source
-evidence (it is the dominant backbone component), but only when it is
-frozen early. The inverted-U is exactly what Corollary~\ref{cor:bv}
-predicts: a few joint epochs suffice to capture transferable structure
-(reducing bias), after which continued joint training lets heterogeneous source
-gradients re-inflate representation variance (we verify this gradient conflict
-directly in Section~\ref{sec:rq5}). Freezing at the sweet spot collapses that variance;
-the private heads then refine source-specific boundaries on a fixed, shared
-representation.
+The reported mean differences motivate studying the backbone and freeze
+schedule, but do not isolate a variance mechanism. In Table~\ref{tab:ablation},
+the freeze comparison itself is not statistically significant; an apparent
+mean optimum is not sufficient evidence of a robust global default.
+Section~\ref{sec:bv} discusses possible explanations and the need to control
+optimizer resets, dropout, architecture, and training budget. Gradient-conflict
+measurements are complementary diagnostics, not direct variance estimates.
 
 \paragraph{Shared-feature DIS versus static weighting (data).}
 Table~\ref{tab:weights} replaces only the source-weighting function in the SP
@@ -1100,12 +1166,12 @@ Frobenius & 0.7819 & 0.3302 & 0.4433 & 0.812 \\
 \end{table}
 
 \paragraph{Explanation.}
-DIS is the best single criterion, but the narrow spread is itself informative:
-once the shared encoder has aligned the feature space, the average-case
-choice of weighting matters little because the encoder has absorbed the work the gate
-performed in Indep-MoE. The case for the learned gate
-therefore rests not on average accuracy but on robustness to anomalous
-sources, which we isolate in Section~\ref{sec:rq4}.
+DIS has the largest reported mean in this comparison, but the narrow spread
+and non-significant difference from uniform weighting do not establish an
+independent practical benefit. Nor do these results show that the encoder has
+absorbed the gate's role. Robustness must be tested against uniform fusion of
+the same trained heads under identical contamination; comparing with pooled
+training alone cannot isolate the gate.
 
 \begin{figure*}
 \centering
@@ -1123,14 +1189,14 @@ sources, which we isolate in Section~\ref{sec:rq4}.
 
 
 \paragraph{Answer to RQ2.}
-The main gain comes from the interaction of an early-frozen shared encoder and
-source-private heads: the encoder pools transferable evidence, while private
-heads prevent source-specific boundaries from colliding. The shared-feature DIS
-gate is the best learned weighting criterion on clean data, but its larger role
-is to provide a representation-aware safety mechanism that becomes important
-under anomalous sources.
+The reported ablation means suggest that the backbone and training schedule
+warrant more attention than clean-data gate gains. Several component contrasts
+do not reach statistical significance, so the evidence should not be read as
+proving their independent effects. DIS has little demonstrated average benefit
+over uniform fusion here. Matched runs are needed before assigning the gate a
+separate robustness contribution.
 
-\subsection{RQ3: Does \textsc{DIG-MoE} Provide Practical Value for Effort-Aware Inspection?}
+\subsection{RQ3: Does \model Provide Practical Value for Effort-Aware Inspection?}
 \label{sec:rq3}
 
 Classification accuracy alone is not sufficient for defect prediction: developers
@@ -1138,10 +1204,10 @@ also care about which files to inspect first and how much training cost the mode
 adds. We therefore evaluate effort-aware metrics and computational efficiency.
 
 \paragraph{Effort-aware inspection (data).}
-For engineering use, Table~\ref{tab:fullmetrics} complements classification metrics with effort-aware inspection metrics. \textsc{DIG-MoE} is \#1 on AUC, MCC,
+For engineering use, Table~\ref{tab:fullmetrics} complements classification metrics with effort-aware inspection metrics. \model is \#1 on AUC, MCC,
 and Best-F1, and a close \#2 on the fixed-threshold F1 and Recall (behind
 Indep-MoE on F1 by $0.0071$ and behind DSSDPP on Recall by $0.0039$). The
-new effort-aware columns provide a deployment-oriented view: \textsc{DIG-MoE} is
+new effort-aware columns provide a deployment-oriented view: \model is
 not optimized for LOC-aware ranking and is not the top method on $P_{opt}@20\%$,
 but remains competitive with strong CPDP baselines while retaining the best
 classification and transfer-stability profile.
@@ -1157,7 +1223,7 @@ classification and transfer-stability profile.
 \toprule
 \# & Method & AUC & MCC & F1 & Best-F1 & Rec. & $P_{opt}@20\%$ & IFA$\downarrow$ & R@20\%LOC \\
 \midrule
-1 & \textbf{\textsc{DIG-MoE}} & \textbf{0.7841} & \textbf{0.3393} & 0.4582 & \textbf{0.5448} & 0.6482 & 0.2055 & 0.3 & 0.1808 \\
+1 & \textbf{\model} & \textbf{0.7841} & \textbf{0.3393} & 0.4582 & \textbf{0.5448} & 0.6482 & 0.2055 & 0.3 & 0.1808 \\
 2 & Indep.\ experts & 0.7753 & 0.3371 & \textbf{0.4653} & 0.5326 & 0.6430 & 0.2297 & 0.2 & 0.1974 \\
 3 & DSSDPP & 0.7733 & 0.3270 & 0.4564 & 0.5268 & \textbf{0.6521} & 0.2013 & 0.3 & 0.1769 \\
 4 & MHCPDP & 0.7719 & 0.3036 & 0.4252 & 0.5289 & 0.6168 & 0.2046 & 0.4 & 0.1797 \\
@@ -1175,20 +1241,22 @@ classification and transfer-stability profile.
 
 \paragraph{Efficiency (data + explanation).}
 Because only a lightweight private head is trained after epoch~$5$,
-\textsc{DIG-MoE} trains at ${\sim}83$ tasks/min versus ${\sim}9$ for
-Indep-MoE, a ${\sim}\mathbf{9\times}$ speedup at statistically
-equal accuracy (Table~\ref{tab:sota}), while retaining modular extensibility:
-adding a new source requires only a new head and its DIS weight, with no
-retraining of existing components.
+\model trains at ${\sim}83$ tasks/min versus ${\sim}9$ for
+Indep-MoE, a reported ${\sim}\mathbf{9\times}$ throughput difference.
+No significant AUC difference is detected in Table~\ref{tab:sota}; this is not
+an equivalence test. The timing comparison requires matched task definitions,
+hardware, process counts, and inclusion of preprocessing and DIS fitting.
+Although a new head can be attached structurally, preserving performance after
+adding sources without backbone retraining has not been established.
 
 
 \paragraph{Answer to RQ3.}
-\textsc{DIG-MoE} is practically useful rather than effort-aware dominant: it is
+\model is practically useful rather than effort-aware dominant: it is
 not the top method on every LOC-aware metric, but it remains competitive on
 $P_{opt}@20\%$, IFA, and R@20\%LOC while providing the best classification profile
 and a roughly order-of-magnitude speedup over fully independent experts.
 
-\subsection{RQ4: Is \textsc{DIG-MoE} Robust to Hyperparameters, Routing Granularity, and Noisy Sources?}
+\subsection{RQ4: Is \model Robust to Hyperparameters, Routing Granularity, and Noisy Sources?}
 \label{sec:rq4}
 
 A useful transfer model should not depend on a brittle tuning point or collapse
@@ -1213,11 +1281,13 @@ A family-wise freeze check gives the corresponding practical boundary. The
 best $F_{\!f}$ varies with source-family size and heterogeneity: larger or more
 heterogeneous families such as JIRA and AEEEM prefer early freezing, whereas
 smaller families can tolerate longer joint training or even no freezing. Still,
-$F_{\!f}{=}5$ remains a robust global default, with less than $0.005$ AUC loss
-from the family-specific optimum in four of five families; the only notable
-exception is ReLink, where no freezing is better by $0.0168$ AUC. This suggests
-a simple deployment rule: use $F_{\!f}{=}5$ by default, and consider later/no
-freezing only when the source pool is very small.
+$F_{\!f}{=}5$ is a useful default for the present metric-compatible,
+small-data setting, with less than $0.005$ AUC loss from the family-specific
+optimum in four of five families; the only notable exception is ReLink, where
+no freezing is better by $0.0168$ AUC. We therefore state this as a setting-
+conditional default rather than a universal hyperparameter: use $F_{\!f}{=}5$
+as the starting point, and consider later or no freezing when the source pool is
+small or unusually homogeneous.
 
 \begin{figure*}
 \centering
@@ -1227,12 +1297,13 @@ freezing only when the source pool is very small.
 \end{figure*}
 
 \paragraph{Routing granularity.}
-Table~\ref{tab:granularity} confirms that the gate's routing granularity is not a
-fragile design choice once the encoder is early-frozen. Sweeping project-level,
-sample-level, neighborhood-smoothed, and convex-combination variants moves AUC by
-only $0.0006$ ($0.7830$--$0.7836$). Project-level routing is nominally best and no
-sample-level variant exceeds it, so the simplest project-level gate is the safer
-default in the small-data CPDP regime.
+Table~\ref{tab:granularity} reports an AUC range of $0.0006$
+($0.7830$--$0.7836$) across project-level, sample-level,
+neighborhood-smoothed, and convex-combination variants. Project-level routing
+has the largest reported mean and is the simpler tested option. This small
+spread does not establish statistical equivalence, lower prediction variance,
+or a generally safer default; matched comparisons across configurations are
+needed.
 
 \begin{table}
 \centering
@@ -1259,86 +1330,168 @@ Sample (raw) & pure sample-level & 0.7830 & 0.3410 \\
 \paragraph{Negative-transfer robustness (data).}
 Fig.~\ref{fig:ntr} ranks methods by Negative Transfer Rate (NTR), the fraction of
 targets where the multi-source model underperforms the best single-source
-baseline. \textsc{DIG-MoE} attains the lowest NTR ($48\%$, tied with
+baseline. \model attains the lowest NTR ($48\%$, tied with
 DSSDPP), better than Indep-MoE ($56\%$) and far better than
-MASTER ($88\%$).
+MASTER ($88\%$). The best source here is identified retrospectively using
+target labels. This oracle reference diagnoses a fusion gap but is not an
+available deployment decision. A separate source-selection policy fitted or
+specified using sources only must be compared with multi-source fusion before
+claiming practical avoidance of negative transfer.
 
 \begin{figure}[b]
 \centering
 \includegraphics[width=0.92\linewidth]{sp_ntr.pdf}
-\caption{Negative Transfer Rate (lower is better). \textsc{DIG-MoE} ties for the
+\caption{Negative Transfer Rate (lower is better). \model ties for the
 lowest NTR, improving on the independent-expert design.}
 \label{fig:ntr}
 \end{figure}
 
-\paragraph{The gate as a safety net (data + explanation).}
-Although the gate is small on clean-data average accuracy (RQ2), injecting noisy sources
-reveals its purpose (Fig.~\ref{fig:noise}). Adding two adversarial sources
-(label-shuffled or random-feature) degrades \textsc{DIG-MoE} by at most $0.42\%$
-AUC, because the gate drives their weights to the floor (avg.\ $w{\approx}0.050$,
-i.e.\ $\varepsilon$). The pooled \textsc{AllSourceNN}, lacking a gate, fluctuates
-erratically. Thus the shared encoder has taken over the gate's everyday job of
-discriminating source contributions, leaving the gate as an anomaly safety
-net: nearly transparent on clean data, decisive against noisy sources.
+\paragraph{Noise injection: observed behavior and unresolved attribution.}
+The noise study compares the complete shared-private pipeline with pooled
+\textsc{AllSourceNN}, rather than with uniform fusion of the same heads.
+It therefore does not isolate an effect of DIS. The cached results report
+small changes for some label-shuffled tasks and heterogeneous random-feature
+behavior: Equinox drops from $0.7983$ to $0.7629$ with one random-feature source
+and to $0.7291$ with two. The study does not establish uniform performance
+protection.
+
+The current noise script records the clipped, unnormalized compatibility
+score in its noise-weight column, whereas prediction uses weights normalized
+across all sources. A recorded value of $0.050$ must not be described as a
+final mixture weight fixed at $\varepsilon$. This clipping rule also differs
+from the uniform-residual softmax in Eq.~\eqref{eq:gate}. In that script DIS
+is computed on pre-training input features, not frozen encoder features.
+Moreover, a feature-only gate cannot directly detect label corruption at
+unchanged feature marginals. Preprocessing and the source of each historical
+figure must be reconciled before this experiment can validate the proposed
+frozen-feature gate. A matched DIS-versus-uniform comparison is needed for
+any gate-specific anomaly-suppression claim.
 
 \begin{figure*}
 \centering
 \includegraphics[width=0.92\textwidth]{sp_noise_injection.pdf}
-\caption{Noise-injection robustness. (a) \textsc{DIG-MoE}'s AUC stays nearly flat
-as noisy sources are added, while pooled training fluctuates; (b) the gate pins
-noisy-source weights at the floor $\varepsilon$.}
+\caption{Exploratory noise-injection results. (a) Aggregate pipeline
+performance does not establish robustness on every target; (b) recorded
+clipped compatibility scores must be distinguished from normalized inference
+weights. The figure requires regeneration after the implementation audit.}
 \label{fig:noise}
 \end{figure*}
 
 
 \paragraph{Answer to RQ4.}
-\textsc{DIG-MoE} is not a brittle tuned model. Apart from the structurally
-meaningful freeze epoch, performance is stable across broad ranges of
-$\tau$, $\varepsilon$, learning rate, dropout, and routing granularities. The
-shared-feature DIS gate further reduces negative-transfer risk by downweighting
-anomalous sources.
+The reported sensitivity and routing results show limited numerical variation
+for some settings in the examined configuration. They do not establish
+cross-architecture robustness or independence from target-based model selection.
+The oracle NTR is a retrospective diagnostic, not deployment source selection.
+Noise-injection attribution remains unresolved because preprocessing, gate
+input space, and score normalization must be reconciled and a same-backbone
+uniform control is missing.
 
-\subsection{RQ5: Does the Learned Shared Representation Reduce Cross-Project Mismatch?}
+\subsection{RQ5: Diagnostics of Sharing Benefits and Source-Bias Risks}
 \label{sec:rq5}
 
-Finally, we examine whether the proposed mechanism is visible in the learned
-representation itself. If the story is correct, early freezing should prevent the
-shared encoder from drifting toward source-specific structure, and DIS should
-track the residual source--target mismatch in that frozen feature space.
+We distinguish a rationale for parameter sharing from evidence about its
+prediction benefits and its risks. The following controlled evaluation is
+planned; the representation-level diagnostics reported afterward are
+historical observations, not proof that the encoder becomes invariant.
 
-\paragraph{Direct evidence: longer joint training widens the domain gap.}
-To test this mechanism at the representation level rather than only through
-end-task AUC, we probe the encoder space directly. After training with each
-freeze epoch $F_{\!f}$, we measure the source--target domain gap: a
-domain classifier is trained to separate the encoded source features
-$f_\theta(S_m)$ from the encoded target features $f_\theta(T)$, and its AUC over
-$25$ projects ($10$ repeats) quantifies how distinguishable the two domains
-remain in the learned representation ($0.5$~=~indistinguishable, $1.0$~=~fully
-separable). Fig.~\ref{fig:domaingap} reports the result: the domain gap rises
-monotonically with $F_{\!f}$ ($0.818\!\to\!0.839$), while target AUC peaks
-at $F_{\!f}{=}5$ and then declines. The two curves are mirror images around the
-sweet spot. This is direct evidence for the variance account: as joint training
-lengthens, heterogeneous source gradients progressively pull the shared encoder
-toward the sources, making the representation more source-specific and
-less transferable, which manifests downstream as negative transfer. Early
-freezing arrests this drift at the point where transferable structure has been
-captured but source-specialization has not yet set in.
+\subsubsection{Controlled sharing and source-bias evaluation (planned)}
+\label{sec:shared-controls}
+\auditnote{This evaluation has not been implemented or run. There are no new
+measurements, significance tests, or findings for the comparisons below.
+Their purpose is to test the proposed explanation, not to validate it by assumption.}
+
+\paragraph{Factorial comparison.}
+To avoid attributing freezing or routing effects to sharing, we will compare
+four configurations: independent encoders with full training; a shared encoder
+with full training; independent encoders with early freezing; and a shared
+encoder with early freezing. Each source will retain a private head, and all
+four configurations will use uniform fusion. Sharing will be compared within
+each freezing condition; freezing will be compared within each encoder design.
+Identical layer widths do not give equal total parameter counts, so both
+parameter counts and measured costs will be reported. These architecture-level
+contrasts will not be described as parameter-matched comparisons.
+
+\paragraph{Protocol controls.}
+Original source rows will be split into supervised training and validation
+partitions before normalization fitting, resampling, or encoder training.
+Exact duplicate feature groups will not cross those partitions; entity-level
+and near-duplicate dependence will require separate checks. The same source
+splits, feature schema, source-only normalization, ordinary BCE objective,
+source sampling schedule, per-source example exposure, and head-update budgets
+will be used across configurations. Effective source contributions and encoder
+update counts will be recorded rather than inferred from uniform fusion.
+Paired runs will use a documented initialization policy and fixed seed
+manifests. At the same pre-specified epoch $F_{\!f}$, encoder dropout will be
+disabled in both frozen and non-frozen controls, for shared and independent
+encoders alike. Non-frozen controls will continue encoder gradient computation
+and parameter updates; only frozen configurations will stop those updates.
+Disabling dropout does not itself disable differentiation. All configurations
+will retain their existing optimizer state. This isolates parameter freezing
+under a common dropout schedule; a comparison with continuously active dropout
+would be a separate intervention. Configuration choices will be fixed in advance
+or based only on source data. Target defect labels will be used only for final
+evaluation.
+
+\paragraph{Target benefit and source-bias diagnostics.}
+We will report per-target AUC and MCC differences for sharing at each freezing
+condition, their practical magnitudes and uncertainty, and results by benchmark
+family. Repeated seeds within a project will not be treated as independent
+projects. For each source, the corresponding private head will also be evaluated
+on its original held-out source rows, comparing BCE and predictive performance
+with the corresponding independent model. Persistent source-level degradation
+will be reported, including its relationship to source size and effective
+training contribution. If the results suggest source domination, a separate
+project-balanced versus sample-weighted training sensitivity test will be
+specified and reported. Source-validation diagnostics do not substitute for
+target evaluation or establish conditional compatibility on the target.
+
+\paragraph{Interpretation rule.}
+A target-performance gain would support usefulness of sharing in the tested
+conditions, not necessary domain invariance or a particular causal explanation.
+A cheaper model with comparable-looking point estimates would motivate a
+cost--performance analysis, not a claim of statistical equivalence. A failure
+or source-specific loss will be retained rather than explained away. Domain
+probes, if repeated on appropriately held-out data, will describe separability
+for specified classifiers; they will not be used to certify equality of the
+domains. Claims will remain conditional on the completed controlled results.
+
+\subsubsection{Existing exploratory diagnostics}
+\paragraph{Encoded-feature domain-classifier probe.}
+After training with each freeze epoch $F_{\!f}$, a domain classifier is fitted
+to separate encoded source features $f_\theta(S_m)$ from encoded target
+features $f_\theta(T)$. Its AUC over $25$ projects ($10$ repeats) describes
+held-out ranking separability for that fitted probe, not a calibrated
+population divergence. An AUC of $0.5$ denotes chance ranking for the fitted
+score, not proven domain equality. The reported probe AUC increases
+with $F_{\!f}$ ($0.818\!\to\!0.839$), while target AUC peaks at
+$F_{\!f}{=}5$ in this study. These are associations, not direct evidence of
+representation variance or of a causal link to target performance. The domain-gap
+script computes a post-training encoded-feature probe, but uses pre-training
+input-feature DIS for prediction. That probe must not be conflated with a
+frozen-feature routing signal. The observed trends require cross-configuration
+replication and control of the training implementation.
 
 \begin{figure}
 \centering
 \includegraphics[width=0.92\linewidth]{sp_domain_gap.pdf}
-\caption{Domain gap (blue) vs.\ target AUC (green) over freeze epoch $F_{\!f}$ ($25$ projects, $10$ repeats, $\pm1$ SE). Longer training widens the gap; AUC peaks at $F_{\!f}{=}5$.}
+\caption{Reported encoded-feature probe AUC (blue) and target AUC (green) over freeze epoch $F_{\!f}$ ($25$ projects, $10$ repeats). Probe AUC increases in this configuration while target AUC peaks at $F_{\!f}{=}5$. The probe is neither a divergence estimate nor the routing statistic used for these predictions. Error-bar provenance is unverified: the inspected summary and plotting code do not establish a $\pm1$ SE band.}
 \label{fig:domaingap}
 \end{figure}
 
-\paragraph{Gradient conflict (data + explanation).}
-Figs.~\ref{fig:conflict} and~\ref{fig:grad} measure gradient conflict on the
-shared encoder during the joint phase. Private heads buffer source-specific
-gradients: the SP shared phase has a $27.9\%$ conflict rate versus $43.7\%$ for a
-pooled single-head model (Fig.~\ref{fig:conflict}), and higher cosine alignment
-($+0.180$ vs.\ $+0.061$). After freezing (epoch~$5$), the encoder receives no
-gradient and conflict drops to zero (Fig.~\ref{fig:grad}), which is the mechanistic basis
-of the early-freezing sweet spot.
+\paragraph{Gradient conflict (reported diagnostic).}
+Figs.~\ref{fig:conflict} and~\ref{fig:grad} report a $27.9\%$ gradient-conflict
+rate in the SP shared phase versus $43.7\%$ for a pooled single-head model
+(Fig.~\ref{fig:conflict}), and higher cosine alignment ($+0.180$ vs.\ $+0.061$).
+These descriptive comparisons do not establish that private heads suppress
+project-specific features, remove gradient interference, or prevent source bias.
+Their provenance and the matching of the training conditions remain to be
+verified. Once encoder parameters are frozen (epoch~$5$),
+encoder updates stop by design. A zero plotted conflict value after freezing
+may denote an inactive gradient measurement; it is not evidence that
+hypothetical source gradients have become aligned or that prediction variance
+has collapsed. The diagnostic supports comparing optimization behavior during
+the trainable phase but does not prove the cause of a performance optimum.
 
 \begin{figure}
 \centering
@@ -1351,27 +1504,28 @@ phase ($27.9\%$) is far below a pooled single-head model ($43.7\%$).}
 \begin{figure*}
 \centering
 \includegraphics[width=0.92\textwidth]{sp_gradient_dynamics.pdf}
-\caption{Gradient training dynamics on the shared encoder. (a) conflict over
-epochs: pooled never converges, SP drops to $0\%$ after freezing (epoch~$5$);
-(b) mean cosine similarity.}
+\caption{Reported encoder-gradient diagnostics. (a) Conflict during the trainable phase; after freezing (epoch~$5$), plotted zeros may denote inactive measurements because encoder updates cease. They do not establish zero hypothetical gradient conflict or convergence. (b) Mean cosine similarity.}
 \label{fig:grad}
 \end{figure*}
 
-\paragraph{Interpretability (data).}
-The gate's shared-feature DIS signal is a faithful divergence proxy: across all
-source--target pairs, DIS computed from frozen encoder representations correlates
-almost perfectly with the empirical $\mathcal{A}$-distance (Spearman
-$\rho{=}0.959$, $p{<}10^{-63}$), and the resulting weights correlate $-0.958$
-with it (Fig.~\ref{fig:dis_corr}), empirically confirming
-Proposition~\ref{prop:dis}. The learned weight heatmap (Fig.~\ref{fig:dis_heat})
-recovers intuitive structure (high weights between same-family projects, low
-weights to distribution-distant ones).
+\paragraph{Interpretability and independence of diagnostics.}
+The existing correlation figure reports Spearman $\rho{=}0.959$,
+$p{<}10^{-63}$ between DIS and its distance diagnostic, and a weight correlation
+of $-0.958$. These reported values are retained here pending verification of
+the producing script and inputs; they are not a validation of a DIS-divergence
+theorem. If both quantities are algebraic transforms of the same domain score,
+the correlation is structurally induced rather than independent evidence of
+transferability. Such an analysis requires a separately defined distance or
+held-out expert transfer performance. Likewise, a weight heatmap illustrates
+source-weight assignments but does not by itself establish conditional
+compatibility or verify the source-family scope of an experiment.
 
 \begin{figure*}
 \centering
 \includegraphics[width=0.92\textwidth]{sp_dis_correlation.pdf}
-\caption{DIS as a divergence proxy: DIS vs.\ $\mathcal{A}$-distance
-($\rho{=}0.959$).}
+\caption{Reported correlation between DIS and a domain-distance diagnostic
+($\rho{=}0.959$). Script provenance and independence of the two statistics
+require verification; correlation is not a transfer guarantee.}
 \label{fig:dis_corr}
 \end{figure*}
 
@@ -1390,11 +1544,11 @@ target~\texttt{derby-10.2}, six sources). In the raw space
 (Fig.~\ref{fig:tsne_baseline}a), sources cluster apart from the target; pooled
 global MMD (Fig.~\ref{fig:tsne_baseline}b) overlaps the domains but blurs the
 defect boundary; \textsc{Indep-MoE} (Fig.~\ref{fig:tsne_moe}c) aligns each
-source to the target only locally. The shared encoder of \textsc{DIG-MoE}
+source to the target only locally. The shared encoder of \model
 (Fig.~\ref{fig:tsne_moe}d) reaches an intermediate regime where sources and target
-overlap enough for transfer while a clean structure is preserved. The visual
-counterpart of why a briefly-trained, early-frozen shared encoder controls
-variance without over-mixing.
+show visual overlap and structure in this projection. t-SNE is an exploratory
+visualization: it does not prove variance reduction, preservation of a defect
+decision boundary, or successful transfer in the original feature space.
 
 \begin{figure}
 \centering
@@ -1409,94 +1563,77 @@ boundary).}
 \centering
 \includegraphics[width=\columnwidth]{sp_tsne_moe.pdf}
 \caption{t-SNE of features (JIRA, target \texttt{derby-10.2}). (c)
-\textsc{Indep-MoE} per-expert local alignment; (d) \textsc{DIG-MoE} shared
+\textsc{Indep-MoE} per-expert local alignment; (d) \model shared
 encoder (joint alignment with private heads), showing moderate overlap with preserved
 structure.}
 \label{fig:tsne_moe}
 \end{figure}
 
 
-\paragraph{Answer to RQ5.}
-Representation-level evidence supports the mechanism behind \textsc{DIG-MoE}:
-longer joint training widens the source--target domain gap, private heads reduce
-gradient conflict during the shared phase, and shared-feature DIS closely tracks
-empirical domain divergence. The learned representation therefore explains why
-brief sharing, private specialization, and project-level gating work together.
+\paragraph{Current status of RQ5.}
+The existing representation and gradient analyses provide exploratory
+diagnostics, but do not establish necessary domain invariance, a causal
+variance mechanism, or the absence of a source-biased compromise. The controlled
+sharing and source-bias evaluation in Section~\ref{sec:shared-controls} remains
+pending. Until it is completed, we make no new claim that sharing improves
+transfer under matched conditions. Distinguishing post-training probes from
+the implemented gate, verifying diagnostic provenance, and retaining negative
+as well as positive results are prerequisites for a stronger empirical answer.
 
 %% =====================================================================
 \FloatBarrier
 \section{Discussion}
 \label{sec:discussion}
 
-\noindent One principle behind two findings. The central message of this
-paper is not a single architecture but a design principle for data-scarce
-transfer: a few mechanisms that control representation variance dominate
-the design, and once that variance is controlled the remaining finer-grained
-choices reduce to second-order effects. Our two findings are two faces of this
-one principle. Early freezing (F1) stops the shared encoder before heterogeneous
-source gradients inflate the variance of the learned representation; that same
-variance collapse then renders gating granularity nearly immaterial (F2), because
-sample-level routing has little residual variance to add and project-level
-routing little to remove. Corollary~\ref{cor:bv} formalizes both as the same
-bias--variance trade-off, and predicts both should change once data are
-abundant. This unification turns two seemingly unrelated empirical observations
-into a single, falsifiable design rule.
+\noindent Observations versus mechanisms. The present results motivate
+studying brief shared training and private specialization in small-data CPDP.
+They do not establish that a single variance mechanism causes both the freeze
+curve and the narrow routing-granularity spread. Section~\ref{sec:bv} outlines
+that hypothesis and the controls needed to test it. Domain-classifier AUC,
+gradient conflict, and t-SNE should not be interpreted as interchangeable
+measurements of representation variance or target-label compatibility.
 
-\noindent Learned, project-level, briefly-shared. \textsc{DIG-MoE} occupies
-a deliberate design point. It is learned rather than static (the gate
-reflects source--target confusability in the frozen shared-feature space, not a
-pre-computed raw-feature statistic), it is project-level rather than
-per-sample (variance control), and its shared encoder is briefly trained
-rather than driven to convergence (variance control again). Each choice is
-individually justified by our ablations and jointly by Corollary~\ref{cor:bv}.
+\noindent Why a shared encoder rather than independent experts. A shared
+encoder with private heads offers parameter and computation reuse without
+forcing a single classification head across sources. The reported AUC comparison
+with independent experts does not reach statistical significance, and the
+reported training-cost difference is substantial (Section~\ref{sec:rq3}). These
+observations motivate investigating a cost--performance trade-off; they do not
+prove equivalent accuracy, domain alignment, or absence of source bias.
+The controlled evaluation in Section~\ref{sec:shared-controls} will distinguish
+sharing from freezing and routing, and will inspect losses on each source's
+held-out data as well as target outcomes. If sharing harms transfer or repeatedly
+sacrifices particular sources, that result must inform the choice of shared,
+partially shared, or independent encoders rather than be reconciled with an
+assumed invariant representation. Hardware, timing scope, repetition budgets,
+and initialization overhead must be reported for a portable efficiency claim.
 
-\noindent Why a shared encoder rather than independent experts. Replacing
-$M$ independent experts with one shared encoder and $M$ private heads keeps
-accuracy statistically on par while pooling evidence across sources and cutting
-training cost by roughly $9\times$ (Section~\ref{sec:rq3}). The shared encoder also
-performs domain alignment implicitly: features that fail to transfer
-across sources produce conflicting gradients and are damped, so an explicit
-alignment loss is not required (we include one only as an ablation
-(Section~\ref{sec:rq2}).
+\noindent When might other designs be preferable? Larger datasets, different
+architectures, more heterogeneous source pools, and different optimization
+budgets could alter the comparison. Neither more target samples nor less
+stochastic variation alone proves that longer shared training or sample-level
+routing will win. These possibilities require controlled experiments rather
+than following from a variance corollary.
 
-\noindent When would the opposite choices win? Corollary~\ref{cor:bv}
-makes a concrete, falsifiable prediction: as the target sample size grows, the
-variance terms shrink and the picture changes: longer joint training becomes
-safe, and sample-level gating, currently indistinguishable from project-level,
-would start to pay off. This delineates a clear operating regime for
-\textsc{DIG-MoE} (small-data CPDP) and turns our null granularity result into an
-practical guideline rather than a dead end. Establishing this crossover point
-empirically on large-scale industrial data is concrete future work.
+\noindent Practical evaluation guidelines. Include the shared-private backbone
+as a candidate alongside a pooled model, independent experts, and uniform
+fusion. Select freeze timing and other hyperparameters using labeled sources
+only, for example by holding out source projects as pseudo-targets; do not
+select deployment settings from final target-label performance. Treat the
+reported $F_{\!f}{=}5$ setting as a configuration examined here, not a global
+optimum. Compare routing variants under matched backbone predictions before
+adding complexity. Retain DIS as an additional component only where a matched
+comparison establishes a useful effect; low unnormalized scores and a small
+clean-data gain alone do not establish a fail-safe. Keep oracle best-source
+performance as a diagnostic and evaluate a deployable, target-label-free
+source-selection baseline separately. Finally, measure effort-aware inspection
+objectives directly instead of inferring them from AUC or MCC.
 
-\noindent Practical guidelines. Our findings translate into concrete
-advice for practitioners building multi-source CPDP models. (1) Use the
-shared-private backbone as the default: share one encoder across sources, keep
-private source heads, and freeze the encoder early. This matches or improves the
-accuracy of fully independent experts while avoiding the cost of training one
-full network per source. (2) Start with the default operating point
-$F_{\!f}{=}5$, $\tau{=}1.0$, $\varepsilon{=}0.05$, learning rate $10^{-3}$, and
-dropout $0.2$. Our sensitivity analysis shows this is a stable region rather
-than a narrow optimum. If the source pool is very small, later or no freezing may
-be acceptable; if the source pool is large or heterogeneous, earlier freezing is
-safer. (3) Keep the gate project-level unless there is abundant target data:
-sample-level routing adds variance in the small-data regime and does not improve
-performance here. (4) Retain the shared-feature DIS gate as a safety
-mechanism: on clean data its average AUC gain is small, but it downweights
-anomalous or noisy sources and reduces negative-transfer risk. (5) Treat
-effort-aware ranking as a
-complementary objective: \textsc{DIG-MoE} remains competitive on $P_{opt}$ and
-IFA, but methods optimized for early ranking can outperform it on these metrics;
-future deployments can combine the shared-private backbone with an explicit
-ranking loss when effort-aware ordering is the primary goal.
-
-\noindent Scope and generality. Although demonstrated on defect prediction,
-the variance-dominated principle speaks to any data-scarce application of
-mixture-of-experts or instance-weighted transfer: match the granularity and the
-training length of every estimate to the amount of data available to compute it.
-The principle should also apply to related software engineering tasks such as
-just-in-time defect prediction and fault localization, where labels are scarce,
-projects differ in local mechanisms, and practitioners need robust transfer more
-than highly expressive routing.
+\noindent Scope and generality. These observations concern the
+metric-compatible benchmarks and configurations evaluated here. Extension to
+industrial repositories, semantic features, other defect-labeling practices,
+and related software-engineering tasks requires new evidence. We do not claim
+a general variance law for data-scarce mixture-of-experts systems.
 
 %% =====================================================================
 \FloatBarrier
@@ -1508,7 +1645,7 @@ engineering utility. AUC captures threshold-independent ranking, MCC and F1 are
 robust to class imbalance, and $P_{opt}@20\%$, IFA, and Recall@20\%LOC capture the
 effort-aware setting in which developers inspect only a limited fraction of code.
 These metrics are standard in defect prediction~\cite{lomio2022dl,song2019},
-but they emphasize different objectives: our results show that \textsc{DIG-MoE}
+but they emphasize different objectives: our results show that \model
 is strongest on classification
 and transfer stability, whereas specialized baselines can achieve higher
 effort-aware ranking. We therefore avoid claiming that one metric summarizes all
@@ -1516,29 +1653,39 @@ practical value. Effort-aware measures also depend on size/LOC information; when
 such information is unavailable or inconsistent, the corresponding results should
 be interpreted as conditional on the available LOC fields.
 
-\noindent Internal validity. Neural training, SMOTE resampling, and source
-weight estimation are stochastic. We mitigate this by repeating the main tasks
-$30$ times, using paired non-parametric tests, and keeping identical project
-splits, normalization, class-imbalance handling, and LOPO protocol across methods
-inside our evaluation harness. The early-freezing and granularity findings are
-not based on a single comparison: they are supported by ablations, freeze sweeps,
-domain-gap probes, gradient-conflict measurements, and hyperparameter sensitivity
-analysis. Baseline reproduction remains a possible source of bias. Where public
-or faithful implementations were available, we reran baselines under our
-protocol; where original published numbers were used on the same benchmark, we
-interpret close competitors conservatively as statistically on par rather than as
-strictly beaten.
+\noindent Internal validity. Neural training, SMOTE, and source weighting are
+stochastic. The inspected code uses method-name-dependent seeds, so equal repeat
+indices do not imply matched initialization or random trajectories. Target-label
+preprocessing, domain-holdout independence after resampling, and configuration
+selection require explicit tests. Freezing also resets Adam and leaves encoder
+dropout active, preventing clean attribution to parameter freezing alone.
+Baseline provenance must distinguish local reruns from published aggregate
+values; unmatched or aggregate-only results cannot support a new paired
+significance claim. Multiple diagnostics motivate hypotheses but do not remove
+these protocol limitations.
 
 \noindent External validity. The benchmark covers 25 open-source projects
 from five families, but it is not a substitute for closed-source industrial
 systems. Most projects are Java-based or use conventional software metrics, so
 results may differ for systems written in other languages, projects with
 semantic-code features, or organizations with different defect-labeling
-practices. The framework is designed for small-data MSCPDP; Corollary~\ref{cor:bv}
-predicts that with abundant target data, longer joint training and sample-level
-routing may become preferable. Our main experiments also assume metric-compatible
+practices. The framework is evaluated in small-data MSCPDP; behavior with
+larger target samples, longer training, or finer routing remains an open
+empirical question rather than a corollary of variance analysis. Our main
+experiments also assume metric-compatible
 source and target projects. Cross-family and heterogeneous-feature transfer are
 important but require explicit feature alignment and are left for future work.
+
+\noindent Gate limitations. DIS only observes marginal compatibility in the
+learned metric space. A source and target can have similar feature marginals but
+different defect mechanisms, conditional label distributions, or class priors;
+in those cases the gate may assign a high weight to an expert that does not
+transfer. Conversely, a useful source with a visibly different marginal may be
+downweighted. The current project-level gate also cannot represent within-target
+subpopulations. These limitations motivate future extensions that combine
+marginal DIS with source-only cross-project expert reliability and uncertainty,
+while retaining a conservative residual gate rather than unconstrained
+sample-level routing.
 
 \noindent Measurement validity. Software defect datasets contain known
 noise: bug labels can be incomplete, release-level labels can be affected by
@@ -1554,8 +1701,8 @@ absolute property of the projects.
 \noindent Conclusion validity. We use paired Wilcoxon signed-rank tests,
 BH correction for multiple comparisons, W/T/L counts, and effect-oriented
 interpretation. Small numerical advantages are not over-interpreted: for example,
-we report the closest AUC competitors as ties when significance is not reached,
-and we explicitly state that \textsc{DIG-MoE} is competitive rather than best on
+we report that no significant AUC difference from the closest competitors was detected, rather than asserting equivalence,
+and we explicitly state that \model is competitive rather than best on
 effort-aware metrics. The strongest claims in the paper are those supported by
 multiple kinds of evidence (main performance, ablation, sensitivity, gradient,
 and representation analyses) rather than by a single table.
@@ -1565,22 +1712,26 @@ and representation analyses) rather than by a single table.
 \section{Conclusion}
 \label{sec:conclusion}
 
-We presented \textsc{DIG-MoE}, a shared-private mixture-of-experts framework for
-multi-source CPDP that specializes through private per-source heads,
-shares an encoder for implicit cross-domain alignment, and gates
-the heads with a learned shared-feature Domain Indistinguishability Score that
-we prove is a low-variance proxy for the source--target $\mathcal{H}$-divergence
-in the frozen encoder space. Beyond the
-framework, our central contribution is a unifying principle for data-scarce
-transfer, supported by two counter-intuitive findings: early freezing beats long
-joint training, and, once the encoder is early-frozen, gating granularity becomes
-nearly immaterial. Both are explained by the same bias--variance analysis. On 25 projects across five families,
-\textsc{DIG-MoE} ranks first in AUC and MCC, significantly outperforms
-state-of-the-art baselines including ASCSA and MASTER, and trains about
-$9\times$ faster than an Indep-MoE design of comparable accuracy. Future
-work includes locating the sample-size crossover predicted by our analysis,
-extending the gate to hierarchical source structures, and incorporating
-code-semantic features into the shared encoder.
+We studied a shared-private mixture-of-experts framework for multi-source
+CPDP, combining a shared encoder, source-specific heads, early parameter
+freezing, and project-level source weighting. The reported benchmark means
+motivate further evaluation of brief shared training as a cost--performance
+trade-off; they do not identify a causal variance mechanism or a universal
+freeze setting. DIS is a discriminator-dependent AUC transform, not a domain
+divergence estimate or a guarantee of expert reliability. Its clean-data gain
+is small, and the current noise comparison does not isolate its robustness
+contribution. The reported 25-project results place \model first in mean AUC
+and MCC, with non-significant AUC differences from the closest competitors and
+about $9\times$ lower training cost than independent experts. These numerical
+claims require consistent implementation, evaluation, and timing provenance.
+Effort-aware inspection remains a separate objective. The present revision
+narrows the mechanism explanation and specifies a controlled sharing and
+source-bias evaluation, which has not yet been executed. Future evaluation
+should prioritize those sharing/freezing contrasts, matched gate-versus-uniform
+controls, source-only configuration and source selection, cross-architecture
+freeze validation, and industrial data. A finite set of favorable experiments
+would support scoped empirical benefits, not prove necessary domain invariance
+or new transfer guarantees from marginal similarity.
 
 %% =====================================================================
 \FloatBarrier
@@ -1588,53 +1739,38 @@ code-semantic features into the shared encoder.
 \section{Proofs}
 \label{app:proofs}
 
-\noindent Proof of Proposition~\ref{prop:dis}.
-Let $a_m$ be the validation AUC of $D_{\omega_m}$ on a balanced domain-classification
-problem constructed from frozen shared representations $f_\theta(S_m)$ and
-$f_\theta(T)$. Under local Bayes-optimality, $|a_m-\tfrac12|$ is a monotone proxy
-for the separability of the two encoded marginal distributions, and therefore
-for the empirical domain divergence. Our definition
-$\overline{\dis}_m=1-2|a_m-\tfrac12|$ maps indistinguishable domains
-($a_m\approx0.5$) to a large DIS and separable domains ($a_m\approx1$) to a small
-DIS. Thus $\overline{\dis}_m$ is a monotone decreasing proxy for the empirical
-source--target divergence in the frozen shared feature space. \qed
-
-\noindent Proof of Theorem~\ref{thm:bound}.
-With $\sum_m\bar w_m=1$, $\bar w_m\ge 0$ and a convex surrogate loss $\ell$,
-Jensen's inequality gives
-$\epsilon_T(F)=\mathbb{E}_{\mathcal{D}_T}\ell(\sum_m\bar w_m h_m)
-\le\sum_m\bar w_m\,\mathbb{E}_{\mathcal{D}_T}\ell(h_m)=\sum_m\bar w_m\,
-\epsilon_T(h_m)$. Applying Eq.~\eqref{eq:bendavid} to each $\epsilon_T(h_m)$
-yields the bound. By Proposition~\ref{prop:dis}, $\bar w_m$ (a softmax of
-$\overline{\dis}_m$) decreases in $d_{\mathcal{H}\Delta\mathcal{H}}$, so the gate
-concentrates mass on small-divergence terms, lowering the bound. \qed
-
-\noindent Proof of Corollary~\ref{cor:bv}.
-Let an estimate have bias $b$ and variance $\sigma^2$; its mean-squared error is
-$b^2+\sigma^2$. A fine-grained (per-sample) or long-jointly-trained estimate has
-small bias $b_f$ but large variance $\sigma_f^2$; a coarse (project-level) or
-early-frozen estimate has slightly larger bias $b_c\ge b_f$ but much smaller
-variance $\sigma_c^2\ll\sigma_f^2$, with $\sigma^2$ of order $1/n_t$ for
-project-level aggregation over $n_t$ modules. Then
-$\mathrm{MSE}_c<\mathrm{MSE}_f$ iff $b_c^2-b_f^2<\sigma_f^2-\sigma_c^2$. For
-small $n_t$ the right-hand side is large, so the inequality holds for any
-moderate bias gap; plugging the lower-MSE estimate into the monotone bound of
-Theorem~\ref{thm:bound} yields a tighter empirical bound for the coarse/early
-choice. As $n_t\!\to\!\infty$, $\sigma_f^2\!\to\!0$ and the lower-bias estimate
-dominates, reversing the preference. \qed
+\noindent Proof of Proposition~\ref{prop:convexmix}.
+For each target pair $(x,y)$, non-negative weights summing to one and
+convexity in the prediction argument give
+\[
+\ell\!\left(\sum_{m=1}^{M}\bar w_m h_m(x),y\right)
+\le\sum_{m=1}^{M}\bar w_m\ell(h_m(x),y).
+\]
+Taking expectations over the target joint distribution and using the fixed
+project-level weights and finite risks yields Eq.~\eqref{eq:convexmix}.
+This proof uses no source--target divergence estimate and makes no assumption
+that source weighting recovers the unknown target expert risks. It establishes
+only a convex-loss mixture property, not superiority to the best expert or a
+target classification guarantee. No proof is claimed for the explanatory
+bias--variance hypotheses in Section~\ref{sec:bv}.
 
 \FloatBarrier
 \section{Reproducibility}
 \label{app:repro}
-All experiments are scripted end-to-end: each result table and figure in this
-paper is regenerated from a dedicated script and a cached CSV/JSON of raw runs,
-with the number of repeats reported alongside each result above. Unless otherwise
-noted, every configuration uses the shared hyperparameters of
-Section~\ref{sec:setup} (shared encoder $128$--$128$, private head
-$128\!\to\!64\!\to\!1$, Adam at $10^{-3}$, batch $64$, $E{=}20$, $F_{\!f}{=}5$,
-$\tau{=}1.0$, $\varepsilon{=}0.05$) under the strict LOPO protocol with no
-target-label leakage. We will release all code, fixed data splits, random seeds,
-and the raw run logs so that every number is reproducible from scratch.
+Historical scripts, cached results, and figure files are available in the
+working bundle, but an end-to-end provenance chain has not been established
+for every table or figure. Some cached files can be tied to a repository
+snapshot; this identifies file versions, not the exact generating execution.
+Current source changes without regenerated caches further prevent treating the
+current script as proof of historical run behavior. Different repeat budgets,
+gating rules, and preprocessing paths remain unresolved.
+Before submission, each result must be linked to an input snapshot, source
+revision, execution command, seed manifest, dependencies, and aggregation or
+plotting script. A target-label permutation isolation test, independent domain
+holdout, matched gate--uniform predictions, and documented optimizer/dropout
+controls are required. Only verified code, splits, raw runs, and statistics
+should support a claim of reproducibility; retained values in this review
+draft are not such a certification.
 
 %% =====================================================================
 \section*{Data Availability}
