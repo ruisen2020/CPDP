@@ -71,10 +71,10 @@ significance; the numerical ranking does not establish superiority over
 these baselines. The reported training
 cost is about $9\times$ lower than that of independent experts. In the original
 DIS-weighted implementation, freezing after epoch five yielded higher mean AUC
-than training the encoder throughout: $0.7851$ versus $0.7655$ at 20 epochs
-and $0.7851$ versus $0.7519$ at 50. The 50-epoch difference was not significant
-after adjustment for six AUC comparisons ($q=0.1448$). Thus the mean ordering
-persisted at the longer budget, without establishing epoch five as optimal.
+than training the encoder throughout. The ordering persisted when training was
+extended from 20 to 50 epochs at width 128 ($0.7851$ versus $0.7519$), and
+when encoder width was doubled at 20 epochs ($0.7812$ versus $0.7558$).
+Neither contrast was significant after adjustment for multiple comparisons.
 Clean-data DIS gains are small, and finer routing shows little numerical
 advantage in the tested configurations. These findings
 are scoped to metric-compatible benchmarks. They do not establish a universal
@@ -206,7 +206,8 @@ F5 above F10 and F10 above continued encoder training by mean AUC
 (Section~\ref{sec:freeze-budget-control}). None of these pairwise AUC
 differences remained significant after multiplicity adjustment. A separate
 uniform-fusion control yielded the same mean ordering. The proposed recipe is therefore a configuration-dependent
-candidate; generalization across capacities and unseen projects remains open.
+candidate: widening the two-layer encoder at 20 epochs preserved the ordering,
+but its generality beyond the tested settings and projects remains open.
 
 \noindent (F2) With a frozen shared encoder, gating granularity barely matters.
 Once the gate is learned, at what granularity should it act: per target
@@ -1182,10 +1183,12 @@ Section~\ref{sec:bv} discusses possible explanations and the need to control
 optimizer resets, dropout, architecture, and training budget. Gradient-conflict
 measurements are complementary diagnostics, not direct variance estimates.
 
-\subsubsection{Does the freeze-epoch trend persist at 50 epochs?}
+\subsubsection{Does the freeze-epoch trend persist with longer training or a wider encoder?}
 \label{sec:freeze-budget-control}
-We extended the training budget from 20 to 50 epochs without changing the
-encoder ($d\to128\to128$) or the private heads ($128\to64\to1$). On each
+Starting from a two-layer encoder with 128 units per layer trained for 20
+epochs, we varied one setting at a time: we extended training to 50 epochs
+at width 128, or widened both layers to 256 units at 20 epochs. The private
+heads retained 64 hidden units in all three configurations. On each
 of the same 25 target projects, we ran three repetitions of each schedule:
 train the encoder throughout (F0), freeze it after epoch five (F5), or freeze
 it after epoch ten (F10). We first report the original implementation with
@@ -1207,28 +1210,32 @@ fidelity to the original code, not as a recommended evaluation protocol.
 
 \begin{table}
 \centering
-\caption{Freeze schedules in the original DIS-weighted implementation.
-Metrics are averaged over three repetitions within each project and then over
-25 projects. F0, F5 and F10 share the same method seed within each repetition
-and target.}
+\caption{Freeze schedules in the original DIS-weighted implementation. Width is
+units per encoder layer; depth is two throughout. Metrics are averaged over
+three repetitions per project, then over 25 projects. F0, F5 and F10 use the
+same method seed within each project and repetition.}
 \label{tab:freeze-dis-budget}
 \small
-\begin{tabular}{rlrrr}
+\begin{tabular}{rrlrrr}
 \toprule
-Total epochs & Schedule & AUC & MCC & F1 \\
+Width & Epochs & Schedule & AUC & MCC & F1 \\
 \midrule
-20 & F0  & 0.7655 & 0.3317 & 0.4435 \\
-20 & F5  & 0.7851 & 0.3416 & 0.4596 \\
-20 & F10 & 0.7785 & 0.3381 & 0.4539 \\
+128 & 20 & F0  & 0.7655 & 0.3317 & 0.4435 \\
+128 & 20 & F5  & 0.7851 & 0.3416 & 0.4596 \\
+128 & 20 & F10 & 0.7785 & 0.3381 & 0.4539 \\
 \midrule
-50 & F0  & 0.7519 & 0.3192 & 0.4255 \\
-50 & F5  & 0.7851 & 0.3429 & 0.4612 \\
-50 & F10 & 0.7768 & 0.3391 & 0.4545 \\
+128 & 50 & F0  & 0.7519 & 0.3192 & 0.4255 \\
+128 & 50 & F5  & 0.7851 & 0.3429 & 0.4612 \\
+128 & 50 & F10 & 0.7768 & 0.3391 & 0.4545 \\
+\midrule
+256 & 20 & F0  & 0.7558 & 0.3331 & 0.4389 \\
+256 & 20 & F5  & 0.7812 & 0.3427 & 0.4594 \\
+256 & 20 & F10 & 0.7700 & 0.3359 & 0.4501 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-F5 had higher mean AUC than F0 at both budgets
+At width 128, F5 had higher mean AUC than F0 at both budgets
 (Table~\ref{tab:freeze-dis-budget}). The difference was $+0.0196$ at 20 epochs
 (13 of 25 projects improved) and $+0.0332$ at 50 epochs (16 improved, nine
 declined). The larger numerical gap at 50 epochs reflected lower mean AUC
@@ -1249,6 +1256,18 @@ epochs, the rerun and the corresponding historical cache had similar mean
 AUCs ($0.78509$ versus $0.78508$), but only 49 of 75 project--repetition
 AUCs matched exactly. The new table is a rerun, not a reconstruction of the
 historical sensitivity table.
+
+\paragraph{Wider encoder at 20 epochs.}
+With 256 units per layer, the mean AUC ordering was again F5 ($0.7812$),
+F10 ($0.7700$), then F0 ($0.7558$). F5 exceeded F0 on 14 projects and fell
+below it on 11 (mean difference $+0.0254$; two-sided project-level Wilcoxon
+$p=0.1135$; BH $q=0.3123$ across the three AUC contrasts at each of the two
+widths). Widening lowered mean AUC for both F5 and F0, but more for F0.
+Consequently, the F5--F0 gap grew by $0.0058$ relative to width 128. This
+change was not significant ($q=0.4344$ across nine width-by-schedule tests:
+three schedule contrasts for each of AUC, MCC and F1). The ordering thus
+persisted at the wider setting, but we found no clear evidence that widening
+increased the benefit of freezing. Width 256 was not tested at 50 epochs.
 
 \paragraph{Separate uniform-fusion control.}
 To isolate stopping encoder updates from the optimizer reset and routing,
@@ -1375,7 +1394,9 @@ method development; this is a controlled development-set extension, not
 independent confirmation on unseen projects. The original DIS-weighted rerun (Table~\ref{tab:freeze-dis-budget}) shows the
 same mean ordering but weaker statistical evidence. Because preprocessing,
 optimizer behavior and routing differ, the two experiments cannot be pooled
-or used to estimate the contribution of DIS. Neither tested a larger encoder.
+or used to estimate the contribution of DIS. Only the original DIS-weighted
+implementation was tested at width 256; the uniform-fusion control used width
+128 throughout.
 
 \subsubsection{Other component comparisons}
 \paragraph{Shared-feature DIS versus static weighting (data).}
@@ -1532,15 +1553,17 @@ learning-rate, and dropout settings. Its numerical ranges do not establish a
 universally robust configuration, and the historical provenance qualifications
 in Section~\ref{sec:rq2} still apply.
 
-At both budgets, the original DIS-weighted rerun ranked F5 above F10 and F10
-above F0 by mean AUC (Table~\ref{tab:freeze-dis-budget}); no pairwise AUC
-contrast survived adjustment over six tests. The uniform-fusion control in
+The original DIS-weighted model ranked F5 above F10 and F10 above F0 by mean
+AUC in all three settings (Table~\ref{tab:freeze-dis-budget}). No pairwise AUC
+contrast survived the six-test adjustment in either the budget or the width
+comparison. The uniform-fusion control in
 Section~\ref{sec:freeze-budget-control} showed the same ordering, with family
 variation: in that control, the Kamei mean for F5--F0 was negative at 50 epochs. We therefore retain F5 as an examined configuration,
 not as a statistically established optimum or a default inferred from source
 pool size. The existing family-wise observations do not isolate size or
 heterogeneity as causes. Deployment configuration choices require labeled-
-source validation, and validation across model capacities remains open.
+source validation; the two widths tested here do not determine a freeze point
+for other encoder architectures.
 
 \begin{figure*}
 \centering
@@ -1961,10 +1984,10 @@ from five families, but it is not a substitute for closed-source industrial
 systems. Most projects are Java-based or use conventional software metrics, so
 results may differ for systems written in other languages, projects with
 semantic-code features, or organizations with different defect-labeling
-practices. The framework is evaluated in small-data MSCPDP. The new 50-epoch control
-extends the training budget for one fixed architecture; it does not establish
-generality across capacities, larger target samples, other Dropout schedules,
-or finer routing. The 25 projects have been inspected during development, and
+practices. The framework is evaluated in small-data MSCPDP. The freeze-schedule experiments extended training only at width 128 and
+widened the encoder only at 20 epochs. They therefore do not test the combined
+effect of width and budget, other depths, larger target samples, other Dropout
+schedules, or finer routing. The 25 projects have been inspected during development, and
 three repeats do not create independent project-level evidence. Our main
 experiments also assume metric-compatible
 source and target projects. Cross-family and heterogeneous-feature transfer are
@@ -2035,14 +2058,13 @@ do not show consistent advantages over the compared methods, so its value for
 budget-constrained inspection must be assessed directly with the corresponding
 inspection criteria. Higher mean predictive performance and lower training
 cost do not establish inspection-effort savings or improved transfer robustness.
-Extending training from 20 to 50 epochs preserved the mean AUC ordering in
-the original DIS-weighted model: freezing after five epochs ranked above
-freezing after ten, and both ranked above continued encoder training. At 50
-epochs, F5 improved on F0 in 16 of 25 projects and declined in nine; its
-mean advantage of $0.0332$ was not significant after adjustment. The separate
-uniform-fusion control showed the same numerical ordering. These findings
-extend a descriptive trend beyond 20 epochs for one encoder; they establish
-neither an optimal freeze point nor generalization to new projects or capacities. The separate sharing/source-bias study specified
+In the original DIS-weighted model, the mean AUC ordering (F5, then F10,
+then F0) persisted both when training was extended to 50 epochs at width 128
+and when the encoder was widened to 256 units per layer at 20 epochs. The
+F5--F0 differences were $+0.0332$ and $+0.0254$, respectively; neither was
+significant after adjustment. The repeated ordering is descriptive evidence,
+not a basis for prescribing epoch five or claiming that wider encoders benefit
+more from freezing. The separate sharing/source-bias study specified
 in this manuscript is not completed by this freezing-only control. Future
 evaluation should prioritize matched sharing and gate-versus-uniform controls,
 source-only configuration and source selection, cross-architecture freeze
