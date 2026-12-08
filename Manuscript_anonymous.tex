@@ -53,9 +53,11 @@ for Intelligent Multi-Source Transfer in Cross-Project Defect Prediction}
 \begin{abstract}
 Multi-source cross-project defect prediction (CPDP) uses labeled software
 projects to predict defects in a target project without target labels for
-training. We study a shared-private mixture-of-experts design that pools
-representation learning across sources while retaining a classification head
-for each source. The shared encoder is trained jointly for an initial phase
+training. Our primary objective is cross-project defect prediction quality,
+not effort-aware inspection prioritization. We study a shared-private
+mixture-of-experts design that pools representation learning across sources
+while retaining a classification head for each source. The shared encoder
+is trained jointly for an initial phase
 and then its parameters are frozen while the private heads continue training.
 A domain-discriminator AUC is transformed into a project-level Domain
 Indistinguishability Score (DIS) for source weighting. This score measures
@@ -72,8 +74,9 @@ and private specialization: clean-data DIS gains are small, and finer routing
 shows little numerical advantage in the tested configurations. These findings
 are scoped to metric-compatible benchmarks. They do not establish a universal
 freeze epoch, a causal variance-reduction mechanism, or a guarantee against
-negative transfer; effort-aware inspection performance must be assessed
-separately from classification metrics.
+negative transfer. The reported effort-aware results do not show consistent
+advantages over the compared methods. Higher mean AUC and MCC therefore do
+not establish better defect discovery under a limited inspection budget.
 \end{abstract}
 
 % Keywords
@@ -104,10 +107,22 @@ external source projects to an unlabeled or sparsely labeled
 target~\cite{zimmermann2009,turhan2009}. As organizations accumulate many
 candidate repositories, multi-source CPDP (MSCPDP), which aggregates
 several sources rather than relying on a single external project, has become the
-more realistic setting~\cite{master2024}. The engineering challenge is not merely
-to improve AUC, but to transfer robustly, avoid negative transfer, preserve
-useful testing priorities, and do so at a training cost that can be used in
-practice.
+more realistic setting~\cite{master2024}. Practical use involves distinct
+questions about prediction quality, transfer reliability, inspection priorities,
+and computational cost; an improvement in one does not establish an improvement
+in the others.
+
+\paragraph{Primary objective and contribution scope.}
+This study primarily concerns cross-project defect prediction quality,
+evaluated using AUC and MCC with F1 as a complementary measure. AUC describes
+score discrimination without accounting for inspection cost; it is not a measure
+of defects found per unit of code inspected. Transfer robustness is assessed
+separately through negative-transfer and sensitivity analyses, rather than
+assumed from the architecture or from mean predictive performance. Effort-aware
+inspection and training cost are supplementary evaluation dimensions. The
+classification objective does not directly optimize defect discovery under a
+LOC budget, and we do not claim that \model is a generally superior inspection
+prioritization method.
 
 \smallskip
 \noindent \textbf{Two structural weaknesses of current MSCPDP.}
@@ -208,13 +223,13 @@ protects against negative transfer.
 progressive argument covering overall effectiveness, component validity, engineering
 utility, robustness, and mechanism:
 \begin{itemize}
-  \item \textbf{RQ1.} How effective is \model compared with
-  state-of-the-art CPDP and MSCPDP methods?
+  \item \textbf{RQ1.} How does the cross-project defect prediction quality of
+  \model compare with that of existing CPDP and MSCPDP methods?
   \item \textbf{RQ2.} Which design choices make \model effective,
   especially the shared-private backbone, early freezing, and shared-feature DIS
   gate?
-  \item \textbf{RQ3.} Does \model provide practical value for
-  effort-aware defect inspection and deployment cost?
+  \item \textbf{RQ3.} How does \model perform on effort-aware inspection
+  measures, and what training cost is reported relative to the baselines?
   \item \textbf{RQ4.} Is \model robust to hyperparameters, routing
   granularity, and noisy sources?
   \item \textbf{RQ5.} What do representation and optimization diagnostics reveal
@@ -225,10 +240,12 @@ utility, robustness, and mechanism:
 \smallskip
 \noindent Our main contributions are as follows.
 \begin{itemize}
-  \item (C1) A shared-private MoE backbone for multi-source CPDP combining
-  one encoder, private source heads, and an early-freezing schedule. The
-  reported benchmark results motivate its cost--performance trade-off against
-  independent experts; non-significant differences do not prove equivalence.
+  \item (C1) A shared-private MoE backbone targeting multi-source cross-project
+  defect prediction quality, combining one encoder, private source heads, and
+  an early-freezing schedule. The reported benchmark results motivate evaluating
+  a prediction-quality--training-cost trade-off against independent experts;
+  non-significant differences do not prove equivalence, and training-cost
+  savings do not establish inspection-effort savings.
   \item (C2) A project-level, AUC-based DIS weighting rule, explicitly scoped
   as a discriminator-dependent heuristic. Its effect is evaluated separately
   from backbone effects, without claiming a divergence estimate or protection
@@ -238,9 +255,12 @@ utility, robustness, and mechanism:
   hypothesis, not a new theorem or a universally validated design rule.
   \item An evaluation on 25 projects across five families
   against ASCSA, MASTER, DSSDPP, 3SW-MSTL, eCPDP, MHCPDP, and other baselines,
-  with non-parametric significance testing, effort-aware metrics ($P_{opt}$,
-  IFA), hyperparameter sensitivity analysis, negative-transfer analysis,
-  interpretability diagnostics, and efficiency measurement.
+  with AUC and MCC as primary predictive measures and F1 as a complementary
+  measure. Negative-transfer and sensitivity analyses examine transfer risks;
+  effort-aware metrics ($P_{opt}@20\%$, IFA, and R@20\%LOC) and training-cost
+  measurements assess separate aspects of applicability. These evaluations,
+  together with non-parametric tests and interpretability diagnostics, are not
+  a claim of consistent superiority across all objectives.
 \end{itemize}
 
 The remainder of the paper reviews related work (Section~\ref{sec:related}), presents
@@ -770,13 +790,16 @@ been certified for the historical runs.
 \auditnote{The inspected scripts call label-dependent SMOTE for all projects before excluding the target from source training. Target synthetic samples are not observed in the source training input, but target labels enter preprocessing and can affect a shared random stream. Source/target feature-union normalization is transductive and is a separate issue from target-label use. Repeat budgets also differ: the standard ablation cache has 30 repeats per project, tuning2 has 50, and the noise cache aggregates 5 training repeats over 19 targets. No blanket 30-repeat claim applies to every configuration.}
 
 \subsection{Evaluation Metrics}
-We report AUC (threshold-independent, robust to the severe class
-imbalance of defect data) and MCC~\cite{matthews1975mcc} (balanced for
-imbalanced binary classification) as primary
-metrics~\cite{song2019,lomio2022dl}, complemented by F1. For practical
-utility we also report effort-aware $P_{opt}$ and IFA
-where module size is available. We further use the Negative Transfer Rate
-(NTR) in Section~\ref{sec:rq4}.
+We use AUC (threshold-independent score discrimination) and
+MCC~\cite{matthews1975mcc} (a measure of binary classification performance)
+as the primary predictive metrics~\cite{song2019,lomio2022dl}, complemented
+by F1. These measures do not account for the code inspection cost of each
+module. We separately report $P_{opt}@20\%$, IFA, and R@20\%LOC as
+supplementary inspection-oriented measures; the LOC-budget measures require
+module-size information. The Negative Transfer Rate (NTR) in
+Section~\ref{sec:rq4} and the sensitivity analyses examine transfer risks.
+Neither these diagnostics nor a higher mean AUC implies a general guarantee
+of transfer robustness or inspection-effort savings.
 
 \subsection{Baselines}
 \label{sec:baselines}
@@ -1205,12 +1228,14 @@ proving their independent effects. DIS has little demonstrated average benefit
 over uniform fusion here. Matched runs are needed before assigning the gate a
 separate robustness contribution.
 
-\subsection{RQ3: Does \model Provide Practical Value for Effort-Aware Inspection?}
+\subsection{RQ3: Effort-Aware Inspection Performance and Training Cost}
 \label{sec:rq3}
 
-Classification accuracy alone is not sufficient for defect prediction: developers
-also care about which files to inspect first and how much training cost the model
-adds. We therefore evaluate effort-aware metrics and computational efficiency.
+Predictive metrics alone do not establish practical inspection utility.
+Although prediction quality is the primary objective of this study, developers
+may instead prioritize finding defects within a limited inspection budget.
+We therefore evaluate effort-aware outcomes separately from predictive metrics
+and from the computational cost of training the model.
 
 \paragraph{Effort-aware inspection (data).}
 For engineering use, Table~\ref{tab:fullmetrics} complements classification
@@ -1222,8 +1247,11 @@ across metrics; the reported AUC comparisons with the closest baselines are
 not significant. Best-F1 additionally depends on a target-label threshold
 sweep and is not a deployable fixed-threshold result. The effort-aware means
 show a different ordering: \model does not lead on $P_{opt}@20\%$, IFA, or
-R@20\%LOC. We therefore do not describe its overall classification or
-transfer-stability profile as the best.
+R@20\%LOC. Independent experts and eCPDP have more favorable reported
+means on these inspection measures. These descriptive comparisons do not
+establish metric-specific statistical differences. We retain these results
+as a limitation of inspection applicability, rather than using the AUC
+ranking to claim a generally superior prediction or transfer-stability profile.
 
 \begin{table*}
 \centering
@@ -1264,13 +1292,15 @@ adding sources without backbone retraining has not been established.
 
 
 \paragraph{Answer to RQ3.}
-The reported results suggest a potential classification--cost trade-off,
-not dominance in effort-aware inspection. Higher mean AUC and MCC do not
-establish a statistically superior classification profile, and \model does
-not attain the best means on the reported LOC-aware metrics. The reported
+The reported results motivate investigating a prediction-quality--training-cost
+trade-off, not dominance in effort-aware inspection. Higher mean AUC and MCC
+do not establish statistically superior predictive performance, and \model
+does not attain the best means on the reported inspection measures. For a
+fixed inspection budget, method choice must therefore be supported by direct
+effort-aware comparisons rather than inferred from AUC. The reported training
 throughput difference from independent experts remains subject to matched
-measurement verification; these results alone do not establish deployment
-benefits.
+measurement verification and cannot be interpreted as reduced human inspection
+effort; these results alone do not establish deployment benefits.
 
 \subsection{RQ4: Is \model Robust to Hyperparameters, Routing Granularity, and Noisy Sources?}
 \label{sec:rq4}
@@ -1603,6 +1633,30 @@ as well as positive results are prerequisites for a stronger empirical answer.
 \section{Discussion}
 \label{sec:discussion}
 
+\noindent Prediction quality versus inspection utility. The primary objective
+of \model is cross-project defect prediction quality, not direct optimization
+of effort-aware inspection priorities. Its classification objective does not
+explicitly maximize defect discovery per unit of inspection effort. AUC evaluates
+score discrimination across thresholds without accounting for module size,
+whereas inspection-oriented measures assess outcomes along an inspection
+ordering, including outcomes under a specified LOC budget. Consequently,
+higher AUC need not imply higher $P_{opt}@20\%$ or R@20\%LOC, or lower IFA.
+This distinction does not by itself identify the cause of the observed
+performance differences; the unfavorable inspection results remain relevant
+to the method's applicability.
+
+Table~\ref{tab:fullmetrics} retains the reported effort-aware outcomes,
+including the more favorable means for independent experts and eCPDP. These
+are descriptive comparisons without a claim of metric-specific statistical
+significance. For an application constrained to inspect a limited fraction of code,
+\model should be compared with alternatives using the corresponding
+inspection measures, not recommended solely because of its mean AUC. Training
+cost is a separate resource dimension: faster model training does not imply
+that developers inspect less code or find more defects within their budget.
+Likewise, transfer robustness requires separate evidence from matched
+negative-transfer and sensitivity analyses; it cannot be inferred from mean
+predictive performance or from the presence of a DIS gate.
+
 \noindent Observations versus mechanisms. The present results motivate
 studying brief shared training and private specialization in small-data CPDP.
 They do not establish that a single variance mechanism causes both the freeze
@@ -1658,19 +1712,22 @@ a general variance law for data-scarce mixture-of-experts systems.
 \section{Threats to Validity}
 \label{sec:threats}
 
-\noindent Construct validity. We evaluate both prediction quality and
-engineering utility. AUC captures threshold-independent ranking, MCC and F1 are
-robust to class imbalance, and $P_{opt}@20\%$, IFA, and Recall@20\%LOC capture the
-effort-aware setting in which developers inspect only a limited fraction of code.
+\noindent Construct validity. Prediction quality is the primary evaluation
+dimension; inspection utility is assessed separately. AUC captures
+threshold-independent score discrimination, while MCC and F1 summarize binary
+classification outcomes. None of these metrics accounts for module inspection
+cost. $P_{opt}@20\%$ and R@20\%LOC assess inspection outcomes under a LOC
+budget, while IFA characterizes initial false alarms in an inspection ordering.
 These metrics are standard in defect prediction~\cite{lomio2022dl,song2019},
 but they emphasize different objectives. \model has the highest reported
 mean AUC and MCC in the retained summaries, without a significant AUC
 advantage over the closest baselines. Other methods have better means on
 several effort-aware metrics, and DSSDPP has the same reported NTR. We
 therefore do not claim overall superiority in classification, transfer
-stability, or practical value. Effort-aware measures also depend on size/LOC information; when
-such information is unavailable or inconsistent, the corresponding results should
-be interpreted as conditional on the available LOC fields.
+stability, or practical value. The LOC-budget measures depend on module-size
+information; when such information is unavailable or inconsistent, the
+corresponding results should be interpreted as conditional on the available
+LOC fields.
 
 \noindent Internal validity. Neural training, SMOTE, and source weighting are
 stochastic. The inspected code uses method-name-dependent seeds, so equal repeat
@@ -1747,8 +1804,15 @@ these baselines or equivalence to them. The reported training-cost difference
 of about $9\times$ is a separate measurement claim. Both the performance
 summaries and cost comparison require consistent implementation, evaluation,
 and timing provenance.
-Effort-aware inspection remains a separate objective. The present revision
-narrows the mechanism explanation and specifies a controlled sharing and
+The primary scope is cross-project defect prediction quality. The findings
+support evaluating \model as a prediction candidate, not as a generally
+superior effort-aware inspection method. Its reported effort-aware outcomes
+do not show consistent advantages over the compared methods, so its value for
+budget-constrained inspection must be assessed directly with the corresponding
+inspection criteria. Higher mean predictive performance and lower training
+cost do not establish inspection-effort savings or improved transfer robustness.
+The present revision narrows the mechanism explanation and specifies a
+controlled sharing and
 source-bias evaluation, which has not yet been executed. Future evaluation
 should prioritize those sharing/freezing contrasts, matched gate-versus-uniform
 controls, source-only configuration and source selection, cross-architecture
