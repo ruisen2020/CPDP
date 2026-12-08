@@ -7,7 +7,8 @@
 %%  NOT SUBMISSION-READY: historical result provenance, preprocessing,
 %%  raw-input versus frozen-feature DIS, gate normalization, paired controls,
 %%  target-label isolation, optimizer reset, and figures remain under audit.
-%%  Numerical tables are retained, not certified by this writing-only revision.
+%%  2026-12-08: added a matched E20/E50 freezing control (25 projects x3).
+%%  Historical numerical tables remain uncertified; new control is separate.
 %%  Elsevier CAS double-column template (cas-dc). Compile with pdflatex.
 %% =====================================================================
 \documentclass[a4paper,fleqn]{cas-dc}
@@ -68,10 +69,13 @@ give \model the highest reported mean AUC and MCC. However, the reported
 AUC comparisons with independent experts and DSSDPP do not reach statistical
 significance; the numerical ranking does not establish superiority over
 these baselines. The reported training
-cost is about $9\times$ lower than that of independent experts. The component
-and sensitivity results motivate further evaluation of brief shared training
-and private specialization: clean-data DIS gains are small, and finer routing
-shows little numerical advantage in the tested configurations. These findings
+cost is about $9\times$ lower than that of independent experts. In a separate
+matched, uniform-fusion control, freezing after five epochs retains a higher
+mean AUC than continued encoder updates at both 20 and 50 total epochs;
+the comparison with freezing after ten epochs is not statistically significant.
+This supports a budget-scoped benefit, not a unique optimal freeze point.
+Clean-data DIS gains are small, and finer routing shows little numerical
+advantage in the tested configurations. These findings
 are scoped to metric-compatible benchmarks. They do not establish a universal
 freeze epoch, a causal variance-reduction mechanism, or a guarantee against
 negative transfer. The reported effort-aware results do not show consistent
@@ -88,7 +92,7 @@ prediction
 
 \maketitle
 
-\auditnote{Manuscript revision v4, 10 November 2026. This draft integrates the earlier theory/protocol audit and narrows the shared-encoder explanation: parameter sharing is a design choice, not a guarantee of domain invariance. The controlled sharing and source-bias evaluation in Section~\ref{sec:shared-controls} is a plan, not an executed experiment. The proposed frozen-feature gate has not been reconciled with the input-space gate in the inspected experiment scripts. Numerical tables and existing figures are retained as historical records, not certified results. Repeat budgets, preprocessing, target-label isolation, statistical corrections, and timing provenance require reconciliation before submission. No new model experiments were run for this revision.}
+\auditnote{The v4 audit draft now includes the 8 December 2026 cross-budget freezing control in Section~\ref{sec:freeze-budget-control}. Its 25-project, three-repeat results and matched optimizer/Dropout checks are new and separate from the retained historical tables and figures. This control does not evaluate sharing versus independent encoders, does not certify the historical benchmark, and uses uniform fusion rather than the proposed frozen-feature gate. The sharing/source-bias study in Section~\ref{sec:shared-controls} is not updated by this revision. The gate implementation, historical repeat budgets and preprocessing, target-label isolation, statistics, timing, and figure provenance still require reconciliation before submission.}
 
 %% =====================================================================
 \section{Introduction}
@@ -196,9 +200,12 @@ shared-training settings. This observation does not show that the encoder
 has already become domain-invariant after about five epochs, or that
 freezing preserves an invariant representation. Changes in optimization and
 source-gradient interactions are possible explanations, not established
-causes. The proposed recipe is ``learn the shared encoder briefly, then
-specialize,'' with freeze timing and its benefit requiring verification across
-capacities and training budgets.
+causes. A new matched control at 20 and 50 total epochs
+(Section~\ref{sec:freeze-budget-control}) finds a mean AUC benefit from stopping
+encoder updates after five or ten epochs, under a common Dropout schedule and
+uniform fusion. It does not distinguish five epochs as a statistically superior
+freeze point. The proposed recipe is therefore a configuration-dependent
+candidate; generalization across capacities and unseen projects remains open.
 
 \noindent (F2) With a frozen shared encoder, gating granularity barely matters.
 Once the gate is learned, at what granularity should it act: per target
@@ -533,12 +540,14 @@ We examine the following early-freezing schedule:
   $\{g_{\phi_m}\}$. Features are deterministic only if stochastic layers
   such as encoder dropout are also placed in evaluation mode.
 \end{itemize}
-The reported sensitivity study in Section~\ref{sec:rq2} attains its highest
-mean AUC near $F_{\!f}{=}5$ in the examined configuration. This is not a
-universal stopping rule or proof that further shared training is harmful.
-The interpretation in Section~\ref{sec:bv} remains a hypothesis, and a
-controlled comparison must distinguish encoder freezing from dropout behavior
-and optimizer-state resets.
+The historical sensitivity study in Section~\ref{sec:rq2} reports its highest
+mean AUC near $F_{\!f}{=}5$, but does not establish a universal stopping rule.
+The new control in Section~\ref{sec:freeze-budget-control} separately evaluates
+$F_{\!f}\in\{5,10\}$ and no parameter freezing at $E\in\{20,50\}$, retaining
+Adam state and imposing the same encoder Dropout schedule on all arms.
+This distinguishes parameter-update stopping from changes in Dropout or an
+optimizer reset within that schedule. The mechanism interpretation in
+Section~\ref{sec:bv} remains a hypothesis.
 
 \subsection{Learned Shared-Feature Domain-Indistinguishability Gating}
 \label{sec:gate}
@@ -1117,19 +1126,23 @@ $-$Freeze   & no freeze (full joint)     & 0.7665 & $-0.0174$ & 0.312 \\
 \label{fig:ablation}
 \end{figure*}
 
-\paragraph{Early-freezing sweet spot (data).}
-Table~\ref{tab:freeze} and Fig.~\ref{fig:freeze} sweep the freeze epoch
-$F_{\!f}\in\{1,\dots,20,\text{none}\}$. AUC traces a clear inverted-U: it rises
-from $0.7726$ at $F_{\!f}{=}1$ to a peak of $\mathbf{0.7839}$ at
-$\mathbf{F_{\!f}{=}5}$, then declines monotonically to $0.7659$ at $F_{\!f}{=}20$;
-training without any freezing yields only $0.7708$. Both freezing too early
-($F_{\!f}{=}1$, $0.7726$, even below the independent-expert baseline) and
-too late ($F_{\!f}{\ge}15$) underperform the sweet spot.
+\paragraph{Historical freeze-epoch sensitivity.}
+Table~\ref{tab:freeze} and Fig.~\ref{fig:freeze} retain the earlier freeze-epoch
+sweep. Its largest displayed mean AUC is $0.7839$ at $F_{\!f}{=}5$; this
+numerical optimum is not evidence that five epochs is generally best.
+In particular, $F_{\!f}{=}E{=}20$ should not trigger parameter freezing during
+training under the stated schedule, yet its retained value differs from the
+``none'' row. These values therefore cannot be treated as a matched estimate
+of the effect of freezing. They are not pooled with the new, independently
+logged budget control below; historical table and figure provenance remains
+under audit.
 
 \begin{table}
 \centering
-\caption{Effect of the freeze epoch $F_{\!f}$ on AUC/MCC (total $E{=}20$ unless
-noted). The independent-expert baseline scores $0.7753$.}
+\caption{Historical freeze-epoch values retained for audit ($E{=}20$ unless
+noted), not a certified matched comparison. The reported independent-expert
+reference is $0.7753$. The new controlled results are in
+Table~\ref{tab:freeze-budget-means}.}
 \label{tab:freeze}
 \small
 \begin{tabular}{lrrr}
@@ -1151,9 +1164,10 @@ none & 0.7708 & 0.3409 & $-0.0045$ \\
 \begin{figure}[b]
 \centering
 \includegraphics[width=0.92\linewidth]{sp_freeze_analysis.pdf}
-\caption{Early-freezing effect (F1). AUC peaks at $F_{\!f}{=}5$ and declines for
-both earlier and later freezing; the dashed line marks the independent-expert
-baseline. The curve alone does not identify a variance-control mechanism.}
+\caption{Historical freeze-epoch plot, retained rather than regenerated from
+the new control. The displayed mean peaks at $F_{\!f}{=}5$; the dashed line is
+the historical independent-expert reference. This plot does not establish a
+unique optimal epoch, an isolated freezing effect, or a variance mechanism.}
 \label{fig:freeze}
 \end{figure}
 
@@ -1166,6 +1180,133 @@ Section~\ref{sec:bv} discusses possible explanations and the need to control
 optimizer resets, dropout, architecture, and training budget. Gradient-conflict
 measurements are complementary diagnostics, not direct variance estimates.
 
+\subsubsection{Controlled freezing across training budgets}
+\label{sec:freeze-budget-control}
+To test whether the observed freezing benefit is confined to a 20-epoch
+budget, we completed a separate matched experiment on all 25 projects with
+three repetitions per project. The protocol was fixed before this run, not
+externally preregistered. We fixed the shared encoder at $d\to128\to128$
+and each source-private head at $128\to64\to1$, and compared no parameter
+freezing (F0), freezing after five completed epochs (F5), and freezing after
+ten completed epochs (F10). Both $E{=}20$ and $E{=}50$ were fixed evaluation
+budgets; neither the freeze epoch nor the evaluation epoch was selected using
+target outcomes.
+
+\paragraph{Matched implementation and data scope.}
+Within each target/repetition, all arms used identical initialization,
+source partitions, resampled examples, batch order, source-block update
+schedule, and event-matched Dropout randomness. Encoder Dropout was active
+only for epochs 1--5 and disabled thereafter in \emph{all} arms, while head
+Dropout remained active. Thus F0 means continued encoder-parameter updates
+under this common schedule, not an all-epochs-Dropout baseline. We used
+ordinary BCE and Adam with learning rate $10^{-3}$ for active parameters,
+retaining optimizer moments when encoder updates stopped. Uniform head
+averaging isolated freezing from routing; this is not a rerun of the full
+DIS-weighted benchmark.
+
+The control inherited a grouped source-row partition with approximately
+80\% of original source rows for training. Only these original source-training
+rows fitted the scaler and supplied source-only minority resampling; the
+remaining source rows did not select a configuration. Target defect labels
+were excluded from training and preprocessing. For ReLink, the previously
+audited AvgLine feature was omitted, and the random initialization was
+projected from the corresponding 26-dimensional template to preserve matching.
+These choices differ from the historical tables, so results are reported
+separately rather than used to revise their numerical rankings.
+
+Each of 225 freshly trained 50-epoch trajectories supplied saved predictions
+and model/optimizer checkpoints at both budgets, giving 450 evaluation sets.
+Inference at epoch 20 did not alter the subsequent trajectory. All predictions
+were fixed before current-run target scoring. Reloaded predictions were
+bit-identical for all 450 checkpoints, and the 150 F0/F5 checkpoints at epoch
+20 exactly reproduced their earlier matched references. Twenty automated
+behavior tests covered schedule matching, state preservation, label-free
+training interfaces, budget prefixes, and checkpoint reconstruction.
+
+\begin{table}
+\centering
+\caption{New controlled freeze-budget results: project-macro means after
+averaging three repetitions within each of 25 projects. Uniform fusion;
+common encoder Dropout schedule; no target-based selection. These are not
+replacements for the historical main-table results.}
+\label{tab:freeze-budget-means}
+\small
+\begin{tabular}{rlrrr}
+\toprule
+$E$ & Schedule & AUC & MCC & F1 \\
+\midrule
+20 & F0  & 0.7441 & 0.3097 & 0.4033 \\
+20 & F5  & 0.7770 & 0.3344 & 0.4464 \\
+20 & F10 & 0.7662 & 0.3263 & 0.4288 \\
+\midrule
+50 & F0  & 0.7380 & 0.2924 & 0.3811 \\
+50 & F5  & 0.7758 & 0.3311 & 0.4392 \\
+50 & F10 & 0.7641 & 0.3267 & 0.4281 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Paired evidence and uncertainty.}
+Repetitions were averaged within project before paired analysis, rather than
+treated as 75 independent observations. The primary contrast was F5 minus F0
+at $E{=}50$. We specified three contrasts (F5--F0, F10--F0, F5--F10) at each
+budget, reporting both BH adjustment across the six AUC tests and a broader
+adjustment across all 18 AUC/MCC/F1 tests. Project bootstrap and five-family
+cluster bootstrap used 10,000 resamples; family dependence and the small
+number of families make inference exploratory.
+
+\begin{table}
+\centering
+\caption{Paired AUC contrasts in the new control. W/T/L counts project-mean
+wins/ties/losses. $q_6$ adjusts the six AUC contrasts; $q_{18}$ jointly adjusts
+all AUC, MCC, and F1 contrasts. Non-significance does not establish equivalence.}
+\label{tab:freeze-budget-pairs}
+\small
+\setlength{\tabcolsep}{3pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{rlrrrr}
+\toprule
+$E$ & Contrast & $\Delta$AUC & W/T/L & $q_6$ & $q_{18}$ \\
+\midrule
+20 & F5--F0  & $+0.0329$ & 17/0/8  & 0.0319 & 0.0958 \\
+20 & F10--F0 & $+0.0221$ & 18/0/7  & 0.0054 & 0.0163 \\
+20 & F5--F10 & $+0.0108$ & 11/0/14 & 0.7510 & 0.7712 \\
+50 & F5--F0  & $+0.0378$ & 16/0/9  & 0.0329 & 0.0986 \\
+50 & F10--F0 & $+0.0262$ & 21/0/4  & 0.0054 & 0.0163 \\
+50 & F5--F10 & $+0.0116$ & 14/0/11 & 0.4572 & 0.4572 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+At 50 epochs, F5 exceeds F0 by $0.03777$ mean AUC, with a project-bootstrap
+95\% interval of $[0.01155,0.07373]$ and a family-cluster interval of
+$[0.00011,0.08333]$. The latter is wide and its lower bound is close to zero.
+The AUC-only adjusted result is below 0.05, but the broader 18-test adjustment
+is not. MCC and F1 have positive mean differences, but neither is significant
+under that broader correction ($q_{18}{=}0.3491$ for each). F10 also improves
+mean AUC over F0 at both budgets and remains below 0.05 under both correction
+families. F5 is not significantly better than F10 at either budget.
+
+Effects are heterogeneous. At $E{=}50$, F5--F0 family-mean AUC differences are
+$+0.1187$ (AEEEM), $+0.0472$ (JIRA), $-0.0094$ (Kamei), $+0.0015$ (PROMISE),
+and $+0.0125$ (ReLink). Leaving out any one family retains a positive overall
+mean difference, but does not establish uniform benefit or independent
+replication. The change in the F5--F0 effect from 20 to 50 epochs is $+0.00486$,
+with a project-bootstrap interval of $[-0.00544,0.01518]$; no budget invariance
+or equivalence follows from this inconclusive interaction.
+
+\paragraph{Conclusion of this control.}
+The mean-AUC benefit from stopping shared-encoder updates is not confined to
+the 20-epoch budget in this architecture and common Dropout schedule. The
+results support evaluating early freezing as a configuration-dependent option,
+not prescribing epoch five as uniquely optimal. They do not show that longer
+training improves absolute performance, that every project benefits, or that
+freezing causes domain invariance. These projects have been inspected during
+method development; this is a controlled development-set extension, not
+independent confirmation on unseen projects. Different capacities, Dropout
+schedules, and full DIS-weighted predictions require separate validation.
+
+\subsubsection{Other component comparisons}
 \paragraph{Shared-feature DIS versus static weighting (data).}
 Table~\ref{tab:weights} replaces only the source-weighting function in the SP
 backbone ($10$ repeats). Learned DIS ranks first on AUC, MCC, and F1
@@ -1314,31 +1455,27 @@ Fig.~\ref{fig:e2_sensitivity} checks whether the conclusions rely
 on a fragile hyperparameter setting. We sweep five key parameters with a
 one-factor-at-a-time protocol ($25$ targets, $10$ repeats): the freeze epoch
 $F_{\!f}$, DIS temperature $\tau$, gate floor $\varepsilon$, learning rate, and
-dropout. The freeze point is the only parameter with a clear structural trend:
-AUC peaks at $F_{\!f}{=}5$ and degrades when the encoder is frozen too early or
-kept trainable too long. In contrast, $\tau$, $\varepsilon$, and dropout form
-broad high-performance plateaus, with AUC changing by at most about $0.001$ over
-reasonable ranges; learning rates between $5{\times}10^{-4}$ and $10^{-3}$ remain
-stable, while $10^{-4}$ underfits. Thus the default configuration
-($F_{\!f}{=}5$, $\tau{=}1.0$, $\varepsilon{=}0.05$, learning rate $10^{-3}$,
-dropout $0.2$) is not a brittle tuned point but a robust operating point.
+dropout. This retained historical figure reports a mean-AUC peak near
+$F_{\!f}{=}5$ and relatively small changes over several $\tau$, $\varepsilon$,
+learning-rate, and dropout settings. Its numerical ranges do not establish a
+universally robust configuration, and the historical provenance qualifications
+in Section~\ref{sec:rq2} still apply.
 
-A family-wise freeze check gives the corresponding practical boundary. The
-best $F_{\!f}$ varies with source-family size and heterogeneity: larger or more
-heterogeneous families such as JIRA and AEEEM prefer early freezing, whereas
-smaller families can tolerate longer joint training or even no freezing. Still,
-$F_{\!f}{=}5$ is a useful default for the present metric-compatible,
-small-data setting, with less than $0.005$ AUC loss from the family-specific
-optimum in four of five families; the only notable exception is ReLink, where
-no freezing is better by $0.0168$ AUC. We therefore state this as a setting-
-conditional default rather than a universal hyperparameter: use $F_{\!f}{=}5$
-as the starting point, and consider later or no freezing when the source pool is
-small or unusually homogeneous.
+The separate matched 20/50-epoch control in
+Section~\ref{sec:freeze-budget-control} addresses the training-budget concern
+without selecting a freeze point from target outcomes. Both F5 and F10 have
+higher mean AUC than F0 at both budgets, but their mutual difference is not
+significant. Effects vary across families, including a negative F5--F0 mean
+for Kamei at 50 epochs. We therefore retain F5 as an examined configuration,
+not as a statistically established optimum or a default inferred from source
+pool size. The existing family-wise observations do not isolate size or
+heterogeneity as causes. Deployment configuration choices require labeled-
+source validation, and validation across model capacities remains open.
 
 \begin{figure*}
 \centering
 \includegraphics[width=0.92\textwidth]{e2_sensitivity.pdf}
-\caption{Hyperparameter sensitivity ($25$ targets, $10$ repeats). AUC and MCC are stable across broad ranges of $\tau$, $\varepsilon$, learning rate, and dropout; freeze epoch peaks around $F_{\!f}{=}5$.}
+\caption{Retained historical hyperparameter-sensitivity figure (reported $25$ targets, $10$ repeats), not regenerated from the new control. The displayed freeze-epoch mean peaks near $F_{\!f}{=}5$; this does not establish a unique optimum or cross-budget robustness. The separately verified 20/50-epoch comparisons are in Tables~\ref{tab:freeze-budget-means} and~\ref{tab:freeze-budget-pairs}.}
 \label{fig:e2_sensitivity}
 \end{figure*}
 
@@ -1730,11 +1867,18 @@ corresponding results should be interpreted as conditional on the available
 LOC fields.
 
 \noindent Internal validity. Neural training, SMOTE, and source weighting are
-stochastic. The inspected code uses method-name-dependent seeds, so equal repeat
-indices do not imply matched initialization or random trajectories. Target-label
-preprocessing, domain-holdout independence after resampling, and configuration
-selection require explicit tests. Freezing also resets Adam and leaves encoder
-dropout active, preventing clean attribution to parameter freezing alone.
+stochastic. The inspected historical code uses method-name-dependent seeds,
+so equal repeat indices do not imply matched initialization or random
+trajectories. Historical target-label preprocessing, domain-holdout independence
+after resampling, and configuration selection require explicit tests. The
+historical freezing implementation also resets Adam and leaves encoder
+Dropout active, preventing attribution to parameter freezing alone. The new
+control in Section~\ref{sec:freeze-budget-control} instead matches seeds,
+batches, and Dropout, retains Adam state, and excludes target defect labels
+from training/preprocessing. It addresses these factors for its own results,
+not retroactively for the historical tables. Its F0 comparator also disables
+encoder Dropout after epoch five, and its uniform fusion does not test the
+full DIS-weighted procedure.
 Baseline provenance must distinguish local reruns from published aggregate
 values; unmatched or aggregate-only results cannot support a new paired
 significance claim. Multiple diagnostics motivate hypotheses but do not remove
@@ -1745,9 +1889,11 @@ from five families, but it is not a substitute for closed-source industrial
 systems. Most projects are Java-based or use conventional software metrics, so
 results may differ for systems written in other languages, projects with
 semantic-code features, or organizations with different defect-labeling
-practices. The framework is evaluated in small-data MSCPDP; behavior with
-larger target samples, longer training, or finer routing remains an open
-empirical question rather than a corollary of variance analysis. Our main
+practices. The framework is evaluated in small-data MSCPDP. The new 50-epoch control
+extends the training budget for one fixed architecture; it does not establish
+generality across capacities, larger target samples, other Dropout schedules,
+or finer routing. The 25 projects have been inspected during development, and
+three repeats do not create independent project-level evidence. Our main
 experiments also assume metric-compatible
 source and target projects. Cross-family and heterogeneous-feature transfer are
 important but require explicit feature alignment and are left for future work.
@@ -1782,7 +1928,12 @@ statistical superiority. The reported nonsignificant AUC comparisons with
 independent experts and DSSDPP support neither superiority nor equivalence.
 AUC test outcomes also cannot be generalized to MCC, F1, NTR, or effort-aware
 metrics without corresponding tests. Additional ablations and visualizations
-do not substitute for a verified pairwise comparison.
+do not substitute for a verified pairwise comparison. In the new freeze-budget
+control, F5--F0 AUC results meet the 0.05 threshold under the six-AUC-test
+correction but not under the broader 18-test correction; neither MCC nor F1
+should inherit an AUC significance claim. Family-cluster uncertainty is based
+on only five families, and non-significant F5--F10 contrasts do not prove
+equivalence or a universal freeze interval.
 
 %% =====================================================================
 \FloatBarrier
@@ -1811,12 +1962,18 @@ do not show consistent advantages over the compared methods, so its value for
 budget-constrained inspection must be assessed directly with the corresponding
 inspection criteria. Higher mean predictive performance and lower training
 cost do not establish inspection-effort savings or improved transfer robustness.
-The present revision narrows the mechanism explanation and specifies a
-controlled sharing and
-source-bias evaluation, which has not yet been executed. Future evaluation
-should prioritize those sharing/freezing contrasts, matched gate-versus-uniform
-controls, source-only configuration and source selection, cross-architecture
-freeze validation, and industrial data. A finite set of favorable experiments
+The new matched uniform-fusion control finds higher mean AUC with freezing
+after five or ten epochs than with continued encoder updates at both 20 and
+50 total epochs, under a common Dropout schedule and retained Adam state.
+The observed mean-AUC benefit is therefore not confined to the 20-epoch budget
+in the tested architecture, but five epochs is not established as uniquely optimal. The
+F5--F0 significance assessment depends on the multiple-testing family, effects
+are not uniform across projects, and these are development-set results rather
+than independent confirmation. The separate sharing/source-bias study specified
+in this manuscript is not completed by this freezing-only control. Future
+evaluation should prioritize matched sharing and gate-versus-uniform controls,
+source-only configuration and source selection, cross-architecture freeze
+validation, and industrial data. A finite set of favorable experiments
 would support scoped empirical benefits, not prove necessary domain invariance
 or new transfer guarantees from marginal similarity.
 
