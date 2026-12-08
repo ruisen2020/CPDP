@@ -75,8 +75,10 @@ than training the encoder throughout. The ordering persisted when training was
 extended from 20 to 50 epochs at width 128 ($0.7851$ versus $0.7519$), and
 when encoder width was doubled at 20 epochs ($0.7812$ versus $0.7558$).
 Neither contrast was significant after adjustment for multiple comparisons.
-Clean-data DIS gains are small, and finer routing shows little numerical
-advantage in the tested configurations. These findings
+With the same experts, input DIS gained only $0.0006$ mean AUC over uniform
+fusion on clean data and fell below it when one source's training labels were
+permuted in all rows. Neither DIS variant reduced the number of clean targets
+where fusion underperformed a source selected by training-set size. These findings
 are scoped to metric-compatible benchmarks. They do not establish a universal
 freeze epoch, a causal variance-reduction mechanism, or a guarantee against
 negative transfer. The reported effort-aware results do not show consistent
@@ -1094,8 +1096,8 @@ and a small, non-significant gate--uniform contrast in the legacy analysis.
 A p-value above $0.05$ is not evidence of equivalence and is not described as
 ``near-significant.'' Different method-name seeds, optimizer reset at freezing,
 and differences in the independent-expert reference prevent interpreting every
-contrast as a single-factor matched ablation. Gate-specific attribution under
-noise remains unresolved (Section~\ref{sec:rq4}).
+contrast as a single-factor matched ablation. These historical contrasts cannot isolate the gate. Section~\ref{sec:dis-matched-corruption}
+reports a separate matched evaluation under source corruption.
 \auditnote{The ablation cache reports Full mean AUC 0.7841241431, whereas the table retains 0.7839; tuning2 has a different 50-repeat budget. This resemblance does not prove historical table provenance. Do not interpret the inherited deltas or p-values as reconciled estimates. A matched gate--uniform comparison should reuse the same fitted heads and predictions.}
 
 \begin{table}
@@ -1434,9 +1436,9 @@ Frobenius & 0.7819 & 0.3302 & 0.4433 & 0.812 \\
 DIS has the largest reported mean in this comparison, but the narrow spread
 and non-significant difference from uniform weighting do not establish an
 independent practical benefit. Nor do these results show that the encoder has
-absorbed the gate's role. Robustness must be tested against uniform fusion of
-the same trained heads under identical contamination; comparing with pooled
-training alone cannot isolate the gate.
+absorbed the gate's role. Table~\ref{tab:matched-dis-stress} compares the
+rules on identical trained heads under each contamination condition, a
+contrast that the historical comparison with pooled training cannot provide.
 
 \begin{figure*}
 \centering
@@ -1611,9 +1613,20 @@ numerically lower than independent experts ($56\%$) and MASTER ($88\%$).
 These rates do not show an advantage over DSSDPP or establish statistically
 significant differences from the other methods. The best source here is identified retrospectively using
 target labels. This oracle reference diagnoses a fusion gap but is not an
-available deployment decision. A separate source-selection policy fitted or
-specified using sources only must be compared with multi-source fusion before
-claiming practical avoidance of negative transfer.
+available deployment decision.
+
+As a separate, post-hoc check on the 25 clean targets, we selected the source
+with the most original training rows (before resampling; ties broken by name),
+without using target labels. Its expert has its own encoder and head trained
+on that source, with preprocessing shared across the source pool. We compared
+its AUC with each fusion rule after averaging three repetitions per project.
+The selected expert averaged $0.7185$ AUC. Uniform fusion and both DIS variants
+fell below this reference on exactly the same four projects (Columba, Groovy,
+Log4j and ZXing); switching from uniform fusion to DIS rescued none and added
+none. Static weighting by training-set size fell below it on three projects.
+These counts depend on this particular source-selection policy: they neither
+replace the historical oracle NTR nor measure what would happen if a source
+were removed and the shared encoder retrained.
 
 \begin{figure}[b]
 \centering
@@ -1624,7 +1637,7 @@ are descriptive, not evidence of statistical significance.}
 \label{fig:ntr}
 \end{figure}
 
-\paragraph{Noise injection: observed behavior and unresolved attribution.}
+\paragraph{Historical noise injection: a pipeline comparison.}
 The noise study compares the complete shared-private pipeline with pooled
 \textsc{AllSourceNN}, rather than with uniform fusion of the same heads.
 It therefore does not isolate an effect of DIS. The cached results report
@@ -1642,8 +1655,61 @@ is computed on pre-training input features, not frozen encoder features.
 Moreover, a feature-only gate cannot directly detect label corruption at
 unchanged feature marginals. Preprocessing and the source of each historical
 figure must be reconciled before this experiment can validate the proposed
-frozen-feature gate. A matched DIS-versus-uniform comparison is needed for
-any gate-specific anomaly-suppression claim.
+frozen-feature gate. We therefore report a separate matched experiment rather
+than attributing changes in the historical pipeline to the gate.
+
+\paragraph{Matched source-corruption experiment.}
+\label{sec:dis-matched-corruption}
+For each target and repetition we designated one source without using target
+labels. We either left it unchanged, added Gaussian measurement noise scaled
+by each feature's training standard deviation, or permuted defect labels in a
+subset of its training rows. Label permutation preserved class counts: selecting
+half or all rows changed, on average, $14.8\%$ or $30.1\%$ of labels, respectively.
+Source splits, the source-training scaler and validation data were held fixed;
+the target was not corrupted. Each condition used a separately trained
+shared-private model (20 epochs, encoder frozen after five). Within a condition,
+all fusion rules used exactly the same expert predictions. Input and frozen-feature
+DIS used the same held-out domain splits on original rows, clipped compatibility
+scores and normalized them to sum to one; neither rule saw target defect labels
+or the identity of the designated source. This study tests those two rules,
+not the residual-softmax proposal in Eq.~\eqref{eq:gate} or a rerun of the historical noise script.
+
+\begin{table}[t]
+\centering
+\caption{Matched fusion rules under corruption of one training source. Mean
+target AUC over 25 projects, averaging three repetitions per project. Size is a
+post-hoc static comparator proportional to original source-training row counts.}
+\label{tab:matched-dis-stress}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Source condition & Uniform & Size & Input DIS & Feature DIS \\
+\midrule
+Clean                 & 0.7770 & 0.7763 & 0.7777 & 0.7779 \\
+Feature noise $0.5\sigma$ & 0.7770 & 0.7761 & 0.7774 & 0.7781 \\
+Feature noise $1.5\sigma$ & 0.7632 & 0.7631 & 0.7644 & 0.7630 \\
+Permute labels: half the rows & 0.7678 & 0.7646 & 0.7694 & 0.7686 \\
+Permute labels: all rows      & 0.7544 & 0.7496 & 0.7510 & 0.7525 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Detecting a shift is not the same as protecting prediction.}
+With no injected source corruption, input DIS gained $0.00063$ mean AUC over uniform fusion
+(Table~\ref{tab:matched-dis-stress}). Strong feature noise increased this gap
+to $0.00124$ (13 project wins, 12 losses), only $0.00061$ more than in the
+clean condition. The affected source's mean weight relative to its uniform
+share rose from $0.965$ to $1.768$ with input DIS. Feature DIS instead reduced
+that ratio from $1.016$ to $0.671$, yet its AUC was slightly below uniform.
+Thus a shift detectable in the representation did not yield better ranking.
+When only labels changed, the input-DIS weights stayed exactly the same.
+With all training-row labels permuted, input DIS fell below uniform by
+$0.00342$ mean AUC (8 wins, 17 losses). Across the study's seven rules, none
+of the 45 planned direct AUC comparisons or 36 changes in those contrasts
+relative to clean survived joint Benjamini--Hochberg adjustment of the
+project-paired Wilcoxon tests (minimum $q=0.7804$). The Size column was
+computed later and is descriptive, not part of that testing family. These
+are stress tests on development projects, not independent deployment evidence.
 
 \begin{figure*}
 \centering
@@ -1660,10 +1726,14 @@ weights. The figure requires regeneration after the implementation audit.}
 The reported sensitivity and routing results show limited numerical variation
 for some settings in the examined configuration. They do not establish
 cross-architecture robustness or independence from target-based model selection.
-The oracle NTR is a retrospective diagnostic, not deployment source selection.
-Noise-injection attribution remains unresolved because preprocessing, gate
-input space, and score normalization must be reconciled and a same-backbone
-uniform control is missing.
+The oracle NTR is retrospective. Against the largest-source expert, neither
+DIS variant reduced the number of clean targets on which uniform fusion fell
+short. The matched stress test identified no condition in which DIS was
+necessary for higher AUC. Uniform fusion is therefore a reasonable default
+in these settings. A case for DIS would require a detectable source mismatch
+whose downweighting improves target rankings over uniform or static fusion;
+a low compatibility score by itself establishes neither condition. The results
+do not establish equivalence between fusion rules.
 
 \subsection{RQ5: Diagnostics of Sharing Benefits and Source-Bias Risks}
 \label{sec:rq5}
@@ -1927,8 +1997,8 @@ optimum. Compare routing variants under matched backbone predictions before
 adding complexity. Retain DIS as an additional component only where a matched
 comparison establishes a useful effect; low unnormalized scores and a small
 clean-data gain alone do not establish a fail-safe. Keep oracle best-source
-performance as a diagnostic and evaluate a deployable, target-label-free
-source-selection baseline separately. Finally, measure effort-aware inspection
+performance distinct from a source-only policy such as the largest-source
+baseline evaluated here; the reference determines which targets count as losses. Finally, measure effort-aware inspection
 objectives directly instead of inferring them from AUC or MCC.
 
 \noindent Scope and generality. These observations concern the
@@ -2042,9 +2112,11 @@ freezing, and project-level source weighting. The reported benchmark means
 motivate further evaluation of brief shared training as a cost--performance
 trade-off; they do not identify a causal variance mechanism or a universal
 freeze setting. DIS is a discriminator-dependent AUC transform, not a domain
-divergence estimate or a guarantee of expert reliability. Its clean-data gain
-is small, and the current noise comparison does not isolate its robustness
-contribution. In the reported 25-project results, \model has the highest
+divergence estimate or a guarantee of expert reliability. In the matched
+experiment, changing the routing weights did not consistently improve AUC
+under source corruption. Input DIS could not detect label-only corruption,
+and neither DIS variant reversed any clean-project shortfall relative to the
+largest-source expert. These results do not support requiring DIS for robustness. In the reported 25-project results, \model has the highest
 mean AUC and MCC, but its AUC differences from independent experts and DSSDPP
 are not statistically significant. We therefore do not claim superiority over
 these baselines or equivalence to them. The reported training-cost difference
@@ -2066,7 +2138,7 @@ significant after adjustment. The repeated ordering is descriptive evidence,
 not a basis for prescribing epoch five or claiming that wider encoders benefit
 more from freezing. The separate sharing/source-bias study specified
 in this manuscript is not completed by this freezing-only control. Future
-evaluation should prioritize matched sharing and gate-versus-uniform controls,
+evaluation should prioritize matched sharing controls, routing on unseen projects,
 source-only configuration and source selection, cross-architecture freeze
 validation, and industrial data. A finite set of favorable experiments
 would support scoped empirical benefits, not prove necessary domain invariance
