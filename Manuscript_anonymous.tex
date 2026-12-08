@@ -26,9 +26,10 @@
 \usepackage{algorithm}
 \usepackage{algpseudocode}
 \usepackage{placeins}  % provides \FloatBarrier
+\usepackage{xspace}
 
-% Custom macros
-\newcommand{\model}{\textsc{DIG-MoE}}
+% Preserve the mixed-case model name and spacing in text, tables, and captions.
+\DeclareRobustCommand{\model}{\mbox{DIG-MoE}\xspace}
 \newcommand{\dis}{\mathrm{DIS}}
 \newcommand{\auditnote}[1]{\par\noindent\textit{Author audit note (not submission-ready): #1}\par}
 
@@ -61,8 +62,10 @@ Indistinguishability Score (DIS) for source weighting. This score measures
 observed ranking separability for a particular discriminator; it is not a
 numerical estimate of domain divergence or a guarantee of transferability.
 Across 25 projects from five benchmark families, the reported comparisons
-place \model first in mean AUC and MCC, while the AUC differences from the
-closest competitors are not statistically significant. The reported training
+give \model the highest reported mean AUC and MCC. However, the reported
+AUC comparisons with independent experts and DSSDPP do not reach statistical
+significance; the numerical ranking does not establish superiority over
+these baselines. The reported training
 cost is about $9\times$ lower than that of independent experts. The component
 and sensitivity results motivate further evaluation of brief shared training
 and private specialization: clean-data DIS gains are small, and finer routing
@@ -145,7 +148,8 @@ summarizes the two structural weaknesses that motivate this design.
 
 \begin{figure}
 \centering
-\includegraphics[width=\linewidth]{dig_moe_motivation_two_weaknesses.pdf}
+% Spelling-corrected 600-dpi image; the original PDF is retained unchanged.
+\includegraphics[width=\linewidth]{dig_moe_motivation_two_weaknesses.png}
 \caption{Motivation of \model. Existing MSCPDP methods suffer from
 (a) heterogeneous source conflict in pooled shared models and (b) static
 weighting mismatch before representation learning.}
@@ -840,10 +844,11 @@ mechanism.
 \label{sec:results}
 
 We report the evidence in the order of the paper's argument rather than as an
-experiment inventory. RQ1 first establishes whether \model improves
-over existing CPDP/MSCPDP methods. RQ2 then asks whether the improvement follows
-from the proposed design choices. RQ3 examines engineering utility, RQ4 tests
-robustness, and RQ5 closes the loop with representation-level evidence.
+experiment inventory. RQ1 compares \model with existing CPDP/MSCPDP methods,
+distinguishing numerical differences from statistical evidence. RQ2 examines
+component comparisons without presupposing an overall improvement. RQ3 examines
+engineering utility, RQ4 tests robustness, and RQ5 reports representation-level
+diagnostics.
 
 \subsection{RQ1: How Effective Is \model Against State-of-the-Art CPDP Methods?}
 \label{sec:rq1}
@@ -890,11 +895,10 @@ Table~\ref{tab:stat}; no unverified choice between those values is made here.
 
 \paragraph{Per-project breakdown.}
 Table~\ref{tab:perproject} reports \model's AUC and MCC on all $25$
-target projects ($30$ repeats). Performance is consistently strong across
-benchmark families, with AUC exceeding $0.80$ on $13$ of $25$ targets and peaking
-at $0.91$ (jruby). The few harder targets (mylyn, zxing, bugzilla) are precisely
-those with extreme class imbalance or small module counts, where every method
-struggles; even there \model remains above $0.64$ AUC.
+target projects ($30$ repeats). The reported AUC values vary across targets,
+from $0.6444$ (zxing) to $0.9100$ (jruby); mylyn and bugzilla also have lower
+reported AUC values. These descriptive results do not establish consistent
+superiority across projects or identify the cause of the lower scores.
 
 
 \begin{table}
@@ -928,10 +932,11 @@ jruby         & 0.9100 & 0.4044 & \textbf{0.7841} & \textbf{0.3393} & \\
 \paragraph{Head-to-head per-project comparison.}
 Table~\ref{tab:vspub} places \model side by side with five strong
 multi-source baselines (ASCSA, MASTER, BurakFilter, DSSDPP, 3SW-MSTL) on every
-target, for both AUC and MCC, with per-method Win/Tie/Loss. \model
-attains the best average on both metrics and wins the majority of pairwise
-project comparisons against each baseline; the closest competitors (DSSDPP,
-3SW-MSTL) are competitive on a subset of large projects but trail on average.
+target, for both AUC and MCC, with per-method Win/Tie/Loss. \model has the
+highest reported averages on these metrics in this table, but the ordering
+varies across projects. These averages and W/T/L counts are descriptive:
+they do not establish a statistically significant advantage over each
+baseline, including DSSDPP.
 
 \begin{table*}
 \centering
@@ -983,17 +988,19 @@ W/T/L & --- & 19/2/4 & 18/1/6 & 14/4/7 & 12/4/9 & 15/3/7 & & --- & 18/3/4 & 15/2
 \end{table*}
 
 \paragraph{Significance and effect sizes.}
-A Friedman test confirms significant differences among methods (AUC:
-$\chi^2{=}49.7$, $p<1\times10^{-7}$). Table~\ref{tab:stat} reports post-hoc
-Wilcoxon signed-rank tests (BH-corrected) together with two effect-size
-measures (Vargha--Delaney $\hat A_{12}$ and Cliff's $\delta$) as recommended for
-software-analytics comparisons where statistical and practical significance must
-both be assessed. \model is significantly better, with small-to-medium
-effect sizes, than MASTER, ASCSA, MHCPDP, eCPDP, and the domain-adaptation
-baselines; against the strongest recent baselines (DSSDPP, independent experts)
-the legacy analysis reports no significant difference and negligible effect
-sizes. These are reported test outcomes, not demonstrated equivalence, and
-remain subject to the result-provenance and correction audit.
+The legacy analysis reports an omnibus Friedman result for AUC
+($\chi^2{=}49.7$, $p<1\times10^{-7}$). Even if verified, this result would
+indicate a difference somewhere among the methods, not that \model is
+superior to every baseline. Table~\ref{tab:stat} lists the reported pairwise
+Wilcoxon results and two effect-size measures (Vargha--Delaney $\hat A_{12}$
+and Cliff's $\delta$). Its entries indicate differences from some baselines,
+but no significant AUC difference from DSSDPP or independent experts, the
+closest competitors by reported mean AUC. The corresponding reported
+Cliff's $\delta$ values are classified as negligible. No pairwise significance
+claim is made for ASCSA here because this table provides no such test.
+Neither a numerical lead nor a nonsignificant result demonstrates superiority
+or equivalence. All inferential statements remain conditional on verification
+of the test inputs and correction family described in Section~\ref{sec:stats}.
 
 \begin{table}
 \centering
@@ -1030,10 +1037,12 @@ not show an NTR advantage over DSSDPP or a deployable source-selection guarantee
 
 
 \paragraph{Answer to RQ1.}
-The retained benchmark summaries rank \model first in mean AUC and MCC.
-They motivate further evaluation but do not establish equivalence to the closest
-competitors or superiority on every practical metric. Statistical and efficiency
-claims remain subject to the protocol, provenance, and measurement audits.
+The retained benchmark summaries give \model the highest reported mean AUC
+and MCC. However, the reported AUC differences from independent experts and
+DSSDPP are not statistically significant. The evidence therefore does not
+establish superiority over these closest competitors, nor does it establish
+equivalence. Statistical and efficiency claims remain subject to the protocol,
+provenance, and measurement audits.
 
 \subsection{RQ2: Which Design Choices Make \model Effective?}
 \label{sec:rq2}
@@ -1204,13 +1213,17 @@ also care about which files to inspect first and how much training cost the mode
 adds. We therefore evaluate effort-aware metrics and computational efficiency.
 
 \paragraph{Effort-aware inspection (data).}
-For engineering use, Table~\ref{tab:fullmetrics} complements classification metrics with effort-aware inspection metrics. \model is \#1 on AUC, MCC,
-and Best-F1, and a close \#2 on the fixed-threshold F1 and Recall (behind
-Indep-MoE on F1 by $0.0071$ and behind DSSDPP on Recall by $0.0039$). The
-new effort-aware columns provide a deployment-oriented view: \model is
-not optimized for LOC-aware ranking and is not the top method on $P_{opt}@20\%$,
-but remains competitive with strong CPDP baselines while retaining the best
-classification and transfer-stability profile.
+For engineering use, Table~\ref{tab:fullmetrics} complements classification
+metrics with effort-aware inspection metrics. \model has the highest reported
+mean AUC, MCC, and Best-F1, but its fixed-threshold F1 is below independent
+experts by $0.0071$ and its Recall is below DSSDPP by $0.0039$. These are
+numerical rankings, not evidence of statistically significant superiority
+across metrics; the reported AUC comparisons with the closest baselines are
+not significant. Best-F1 additionally depends on a target-label threshold
+sweep and is not a deployable fixed-threshold result. The effort-aware means
+show a different ordering: \model does not lead on $P_{opt}@20\%$, IFA, or
+R@20\%LOC. We therefore do not describe its overall classification or
+transfer-stability profile as the best.
 
 \begin{table*}
 \centering
@@ -1251,10 +1264,13 @@ adding sources without backbone retraining has not been established.
 
 
 \paragraph{Answer to RQ3.}
-\model is practically useful rather than effort-aware dominant: it is
-not the top method on every LOC-aware metric, but it remains competitive on
-$P_{opt}@20\%$, IFA, and R@20\%LOC while providing the best classification profile
-and a roughly order-of-magnitude speedup over fully independent experts.
+The reported results suggest a potential classification--cost trade-off,
+not dominance in effort-aware inspection. Higher mean AUC and MCC do not
+establish a statistically superior classification profile, and \model does
+not attain the best means on the reported LOC-aware metrics. The reported
+throughput difference from independent experts remains subject to matched
+measurement verification; these results alone do not establish deployment
+benefits.
 
 \subsection{RQ4: Is \model Robust to Hyperparameters, Routing Granularity, and Noisy Sources?}
 \label{sec:rq4}
@@ -1330,9 +1346,10 @@ Sample (raw) & pure sample-level & 0.7830 & 0.3410 \\
 \paragraph{Negative-transfer robustness (data).}
 Fig.~\ref{fig:ntr} ranks methods by Negative Transfer Rate (NTR), the fraction of
 targets where the multi-source model underperforms the best single-source
-baseline. \model attains the lowest NTR ($48\%$, tied with
-DSSDPP), better than Indep-MoE ($56\%$) and far better than
-MASTER ($88\%$). The best source here is identified retrospectively using
+baseline. The reported NTR for \model is $48\%$, tied with DSSDPP and
+numerically lower than independent experts ($56\%$) and MASTER ($88\%$).
+These rates do not show an advantage over DSSDPP or establish statistically
+significant differences from the other methods. The best source here is identified retrospectively using
 target labels. This oracle reference diagnoses a fusion gap but is not an
 available deployment decision. A separate source-selection policy fitted or
 specified using sources only must be compared with multi-source fusion before
@@ -1341,8 +1358,9 @@ claiming practical avoidance of negative transfer.
 \begin{figure}[b]
 \centering
 \includegraphics[width=0.92\linewidth]{sp_ntr.pdf}
-\caption{Negative Transfer Rate (lower is better). \model ties for the
-lowest NTR, improving on the independent-expert design.}
+\caption{Reported Negative Transfer Rate (lower is better). \model and
+DSSDPP have the same reported rate. Numerical differences from other methods
+are descriptive, not evidence of statistical significance.}
 \label{fig:ntr}
 \end{figure}
 
@@ -1645,11 +1663,12 @@ engineering utility. AUC captures threshold-independent ranking, MCC and F1 are
 robust to class imbalance, and $P_{opt}@20\%$, IFA, and Recall@20\%LOC capture the
 effort-aware setting in which developers inspect only a limited fraction of code.
 These metrics are standard in defect prediction~\cite{lomio2022dl,song2019},
-but they emphasize different objectives: our results show that \model
-is strongest on classification
-and transfer stability, whereas specialized baselines can achieve higher
-effort-aware ranking. We therefore avoid claiming that one metric summarizes all
-practical value. Effort-aware measures also depend on size/LOC information; when
+but they emphasize different objectives. \model has the highest reported
+mean AUC and MCC in the retained summaries, without a significant AUC
+advantage over the closest baselines. Other methods have better means on
+several effort-aware metrics, and DSSDPP has the same reported NTR. We
+therefore do not claim overall superiority in classification, transfer
+stability, or practical value. Effort-aware measures also depend on size/LOC information; when
 such information is unavailable or inconsistent, the corresponding results should
 be interpreted as conditional on the available LOC fields.
 
@@ -1698,14 +1717,15 @@ adding noise-injection experiments, but the measured transferability should stil
 be read as transferability under the available metric representation, not as an
 absolute property of the projects.
 
-\noindent Conclusion validity. We use paired Wilcoxon signed-rank tests,
-BH correction for multiple comparisons, W/T/L counts, and effect-oriented
-interpretation. Small numerical advantages are not over-interpreted: for example,
-we report that no significant AUC difference from the closest competitors was detected, rather than asserting equivalence,
-and we explicitly state that \model is competitive rather than best on
-effort-aware metrics. The strongest claims in the paper are those supported by
-multiple kinds of evidence (main performance, ablation, sensitivity, gradient,
-and representation analyses) rather than by a single table.
+\noindent Conclusion validity. The intended paired-test and multiple-comparison
+procedure is described in Section~\ref{sec:stats}; the retained historical
+statistics have not yet been certified under that procedure. Mean rankings,
+W/T/L counts, and boldface table entries describe numerical results, not
+statistical superiority. The reported nonsignificant AUC comparisons with
+independent experts and DSSDPP support neither superiority nor equivalence.
+AUC test outcomes also cannot be generalized to MCC, F1, NTR, or effort-aware
+metrics without corresponding tests. Additional ablations and visualizations
+do not substitute for a verified pairwise comparison.
 
 %% =====================================================================
 \FloatBarrier
@@ -1720,10 +1740,13 @@ trade-off; they do not identify a causal variance mechanism or a universal
 freeze setting. DIS is a discriminator-dependent AUC transform, not a domain
 divergence estimate or a guarantee of expert reliability. Its clean-data gain
 is small, and the current noise comparison does not isolate its robustness
-contribution. The reported 25-project results place \model first in mean AUC
-and MCC, with non-significant AUC differences from the closest competitors and
-about $9\times$ lower training cost than independent experts. These numerical
-claims require consistent implementation, evaluation, and timing provenance.
+contribution. In the reported 25-project results, \model has the highest
+mean AUC and MCC, but its AUC differences from independent experts and DSSDPP
+are not statistically significant. We therefore do not claim superiority over
+these baselines or equivalence to them. The reported training-cost difference
+of about $9\times$ is a separate measurement claim. Both the performance
+summaries and cost comparison require consistent implementation, evaluation,
+and timing provenance.
 Effort-aware inspection remains a separate objective. The present revision
 narrows the mechanism explanation and specifies a controlled sharing and
 source-bias evaluation, which has not yet been executed. Future evaluation
